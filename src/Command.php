@@ -130,6 +130,38 @@ abstract class Command
     }
 
     /**
+     * The names, if all are known, or fails naming the unknown ones.
+     *
+     * @param string[] $names
+     * @param string[] $known
+     * @param string $what What the names are, such as 'group'.
+     * @return string[]
+     */
+    protected static function known(array $names, array $known, string $what): array
+    {
+        $unknown = array_diff($names, $known);
+        if ($unknown) {
+            $known = array_unique($known);
+            sort($known);
+            $what .= count($unknown) === 1 ? '' : 's';
+            $list = implode("', '", $unknown);
+            Runner::error("Unknown $what '$list'. Use one of: " . implode(', ', $known) . '.');
+        }
+        return $names;
+    }
+
+    /**
+     * Ends the command with the reason if the wiki is read-only.
+     */
+    protected function failIfReadOnly(): void
+    {
+        $readOnly = $this->services()->getReadOnlyMode();
+        if ($readOnly->isReadOnly()) {
+            Runner::error(self::readOnlyMessage((string) $readOnly->getReason()));
+        }
+    }
+
+    /**
      * "The wiki is read-only: <reason>." for a read-only reason, with one final period.
      */
     protected static function readOnlyMessage(string $reason): string
