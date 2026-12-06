@@ -47,3 +47,11 @@ jobs:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     with:
       PHP_VERSION: '${{ matrix.php }}'
+      # Fork PRs do not receive CODECOV_TOKEN, but the reusable workflow only writes
+      # coverage.xml when that secret is present. Generate it for fork PRs so tokenless
+      # Codecov uploads can combine unit and Behat coverage.
+      PHPUNIT_ARGS: >-
+        --coverage-text
+        ${{ github.event_name == 'pull_request' &&
+            github.event.pull_request.head.repo.fork &&
+            '--coverage-clover coverage.xml' || '' }}
