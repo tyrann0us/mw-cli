@@ -115,6 +115,7 @@ if ( getenv( 'MW_CLI_TEST_EXTDIST' ) ) {
 				$url = strtr( $url, [
 					'https://www.mediawiki.org/w/api.php' => 'http://localhost/scenario/api.php',
 					'https://extdist.wmflabs.org/dist/' => 'http://localhost/scenario/dist/',
+					'https://releases.wikimedia.org/mediawiki/' => 'http://localhost/scenario/releases/',
 				] );
 				return parent::create( $url, $options, $caller );
 			}

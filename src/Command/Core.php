@@ -14,11 +14,16 @@ use MwCli\Runner;
  */
 class Core extends Command
 {
-    // Only check-update loads MediaWiki. update-db runs maintenance/update.php, which loads it
-    // itself.
-    public const NEEDS_WIKI = ['checkUpdate'];
+    // update-db runs maintenance/update.php, which loads MediaWiki itself.
+    public const NEEDS_WIKI = ['checkUpdate', 'verifyChecksums'];
 
-    public const NAMES = ['checkUpdate' => 'check-update', 'updateDb' => 'update-db'];
+    public const NAMES = [
+        'checkUpdate' => 'check-update',
+        'updateDb' => 'update-db',
+        'verifyChecksums' => 'verify-checksums',
+    ];
+
+    private const DOWNLOADS = 'https://releases.wikimedia.org/mediawiki/';
 
     // Module:Version holds the newest release of each supported branch, for mediawiki.org's
     // version templates. Its source is Lua, one `releases["1.43.14"] = "<date>"` line each.
@@ -79,7 +84,7 @@ class Core extends Command
                 $rows[$type] ??= [
                     'version' => $version,
                     'update_type' => $type,
-                    'package_url' => 'https://releases.wikimedia.org/mediawiki/'
+                    'package_url' => self::DOWNLOADS
                         . self::branch($version) . "/mediawiki-$version.tar.gz",
                 ];
             }
@@ -119,6 +124,210 @@ class Core extends Command
         // We asked already, so the script's own five-second countdown isn't needed.
         $this->maintenance(['update', '--quick']);
         Runner::success('Updated the database.');
+    }
+
+    /**
+     * Compares the wiki's files with the release tarball of its version.
+     *
+     * Lists the files that differ from the release or are missing, and exits with 1 if there
+     * are any. Files that the release doesn't contain, such as LocalSettings.php, images/ and
+     * extensions installed separately, don't count. The tarball comes from
+     * releases.wikimedia.org and is kept in ~/.mw/cache/. If gpgv is installed, its signature
+     * is checked.
+     *
+     * ## OPTIONS
+     *
+     * [--version=<version>]
+     * : Compare with this release instead of the wiki's version, e.g. 1.43.14.
+     *
+     * [--exclude=<files>]
+     * : Comma-separated files and directories not to check, relative to the wiki's directory,
+     * e.g. vendor when composer.local.json adds packages to it.
+     *
+     * [--format=<format>]
+     * : plain (one warning per file), table, json, csv, yaml or count. Default: plain.
+     *
+     * ## EXAMPLES
+     *
+     *     mw core verify-checksums
+     *     mw core verify-checksums --exclude=vendor,index.php --format=json
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function verifyChecksums(array $args, array $assocArgs): void
+    {
+        $version = (string) ($assocArgs['version'] ?? MW_VERSION);
+        if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
+            Runner::error("'$version' isn't the version of a MediaWiki release.");
+        }
+        $tarball = $this->release($version);
+        $wiki = $this->cli->wikiPath();
+        $exclude = array_map('trim', explode(',', (string) ($assocArgs['exclude'] ?? '')));
+        $prefix = "mediawiki-$version/";
+        $rows = [];
+        foreach (self::tarFiles($tarball) as $name => $hash) {
+            $path = substr($name, strlen($prefix));
+            // A file, or a directory with everything in it.
+            $excluded = array_filter($exclude, static fn (string $skip): bool => $path === $skip
+                || str_starts_with($path, rtrim($skip, '/') . '/'));
+            $message = match (true) {
+                $excluded !== [] => null,
+                !is_file("$wiki/$path") => "File doesn't exist",
+                hash_file('sha256', "$wiki/$path") !== $hash
+                    => "File doesn't verify against checksum",
+                default => null,
+            };
+            if ($message !== null) {
+                $rows[] = ['file' => $path, 'message' => $message];
+            }
+        }
+        $plain = ($assocArgs['format'] ?? 'plain') === 'plain';
+        foreach ($plain ? $rows : [] as $row) {
+            Runner::warning("{$row['message']}: {$row['file']}");
+        }
+        if (!$plain) {
+            Formatter::items($rows, $assocArgs, ['file', 'message']);
+        }
+        $rows === [] || Runner::error("MediaWiki installation doesn't verify against checksums.");
+        // Not after a format's output, which scripts read whole.
+        if ($plain) {
+            Runner::success('MediaWiki installation verifies against checksums.');
+        }
+    }
+
+    /**
+     * The files in a .tar.gz with the SHA-256 hash of each, read in one pass without unpacking.
+     * PharData cuts paths longer than 100 bytes, which the release tarballs keep in pax headers.
+     *
+     * @return iterable<string,string>
+     */
+    private static function tarFiles(string $tarball): iterable
+    {
+        $tar = gzopen($tarball, 'rb') ?: Runner::error("Can't read '$tarball'.");
+        $paxPath = null;
+        // Each entry is a 512-byte header and its data, padded to 512 bytes. Zeros end the archive.
+        $header = self::read($tar, 512, $tarball);
+        for (; trim($header, "\0") !== ''; $header = self::read($tar, 512, $tarball)) {
+            $type = $header[156];
+            [$hash, $data] = self::entryData($tar, $header, $tarball);
+            if ($type === 'x') {
+                // An extended header for the next entry: "<length> path=<path>\n" among others.
+                $paxPath = preg_match('/^\d+ path=(.*)$/m', $data, $match) ? $match[1] : null;
+                continue;
+            }
+            $name = rtrim(substr($header, 345, 155), "\0");
+            $name = $paxPath ?? ltrim("$name/" . rtrim(substr($header, 0, 100), "\0"), '/');
+            $paxPath = null;
+            // Plain files only, not directories, links or global headers. ponytail: GNU long names
+            // (type L) aren't read; the release tarballs use pax.
+            if ($type === '0' || $type === "\0") {
+                yield $name => $hash;
+            }
+        }
+        gzclose($tar);
+    }
+
+    /**
+     * Reads the data of the tar entry whose header was just read, and the padding after it.
+     *
+     * @param resource $tar
+     * @return array{string, string} The data's SHA-256 hash, and the data itself for a pax
+     *     header (files can be large).
+     */
+    // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
+    private static function entryData($tar, string $header, string $tarball): array
+    {
+        $size = (int) octdec(trim(substr($header, 124, 12), " \0"));
+        $keep = $header[156] === 'x';
+        $hash = hash_init('sha256');
+        $data = '';
+        for ($left = $size; $left > 0; $left -= 1 << 20) {
+            $chunk = self::read($tar, min($left, 1 << 20), $tarball);
+            $data .= $keep ? $chunk : '';
+            hash_update($hash, $chunk);
+        }
+        if ($size % 512 > 0) {
+            self::read($tar, 512 - $size % 512, $tarball);
+        }
+        return [hash_final($hash), $data];
+    }
+
+    /**
+     * A short read means a damaged download, which must not pass as a release with fewer files.
+     * It leaves the cache, so the next run downloads the release again.
+     *
+     * @param resource $tar
+     */
+    // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
+    private static function read($tar, int $length, string $tarball): string
+    {
+        $data = (string) gzread($tar, $length);
+        if (strlen($data) !== $length) {
+            unlink($tarball);
+            Runner::error("'$tarball' is incomplete and was removed from the cache.");
+        }
+        return $data;
+    }
+
+    /**
+     * The tarball of a release, from the cache or downloaded into it. The signature is checked
+     * on every run if gpgv is installed: MediaWiki publishes no checksums, only signatures.
+     */
+    private function release(string $version): string
+    {
+        $dir = $this->cli->cacheDir();
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Report below.
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
+            Runner::error("Can't create '$dir'.");
+        }
+        $tarball = "$dir/mediawiki-$version.tar.gz";
+        $url = self::DOWNLOADS . self::branch($version) . "/mediawiki-$version.tar.gz";
+        $download = null;
+        foreach (["$tarball.sig" => "$url.sig", $tarball => $url] as $file => $from) {
+            if (is_file($file)) {
+                continue;
+            }
+            $download ??= new Download(
+                $this->services()->getHttpRequestFactory(),
+                $this->statusText(...),
+                true
+            );
+            // Under its own name only once it's complete, so an interrupted download isn't cached.
+            $failed = $download->toFile($from, "$file.part", ['timeout' => 600]);
+            if ($failed !== null) {
+                is_file("$file.part") && unlink("$file.part");
+                Runner::error("Can't download MediaWiki $version: $failed");
+            }
+            rename("$file.part", $file);
+        }
+        // The keys of the release managers, from https://www.mediawiki.org/keys/keys.txt. gpgv
+        // can't read them from a phar.
+        $key = "$dir/mediawiki-release.gpg";
+        copy(dirname(__DIR__, 2) . '/keys/mediawiki-release.gpg', $key);
+        $command = 'gpgv --keyring ' . escapeshellarg($key) . ' '
+            . escapeshellarg("$tarball.sig") . ' ' . escapeshellarg($tarball) . ' 2>&1';
+        exec($command, $output, $code);
+        // gpgv exits with 1 for a bad signature, and with 2 when it can't check one, e.g. for a
+        // damaged .sig or a key that isn't in keys.txt yet. A bad signature removes both files, as
+        // either can be the wrong one; otherwise only the .sig is downloaded again next time.
+        if ($code === 1) {
+            unlink($tarball);
+            unlink("$tarball.sig");
+            Runner::error(
+                "MediaWiki $version doesn't match its signature and was removed from the cache."
+            );
+        }
+        if ($code === 127) {
+            Runner::warning(
+                "gpgv isn't installed, so the signature of MediaWiki $version isn't checked."
+            );
+        } elseif ($code !== 0) {
+            unlink("$tarball.sig");
+            $reason = implode(' ', preg_grep('/^gpgv: /', $output) ?: []);
+            Runner::error("Can't check the signature of MediaWiki $version: $reason");
+        }
+        return $tarball;
     }
 
     /**

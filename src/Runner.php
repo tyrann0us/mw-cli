@@ -213,6 +213,14 @@ class Runner
         return ($this->args[0] ?? '') === 'job' && ($this->args[1] ?? '') === 'run';
     }
 
+    /**
+     * ~/.mw/cache, for downloads that are kept, such as MediaWiki's release tarballs.
+     */
+    public function cacheDir(): string
+    {
+        return $this->home !== null ? "$this->home/.mw/cache" : self::error('HOME is not set.');
+    }
+
     public function packagesDir(): string
     {
         return $this->packagesDirOrNull()

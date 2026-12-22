@@ -50,8 +50,11 @@ foreach ($files as $file) {
     }
     $phar->addFile($file->getPathname(), $local);
 }
-// The public key that `mw cli update` checks the next release's signature against.
-$phar->addFile("$root/keys/release.pem", 'keys/release.pem');
+// release.pem, which `mw cli update` checks the next release's signature against, and
+// mediawiki-release.gpg, for `mw core verify-checksums`.
+foreach (scandir("$root/keys") ?: [] as $key) {
+    is_file("$root/keys/$key") && $phar->addFile("$root/keys/$key", "keys/$key");
+}
 
 $stub = "#!/usr/bin/env php\n<?php\n"
     . "Phar::mapPhar('mw.phar');\n"
