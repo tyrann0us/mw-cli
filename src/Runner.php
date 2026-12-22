@@ -74,6 +74,8 @@ class Runner
 
         [$config, $this->configFiles] = Config::load($cwd, $home);
         $this->global = Config::resolve($config, $alias, $flags);
+        // Not a flag, see keep().
+        $this->global['keep'] = is_scalar($config['keep'] ?? null) ? (string) $config['keep'] : '3';
         self::$quiet = !empty($this->global['quiet']);
         $this->loadPackages();
     }
@@ -211,6 +213,18 @@ class Runner
     public function isJobRun(): bool
     {
         return ($this->args[0] ?? '') === 'job' && ($this->args[1] ?? '') === 'run';
+    }
+
+    /**
+     * How many release tarballs in the cache and backups of `mw core update` to keep: `keep` in
+     * the config files, 3 by default, 0 for all. A setting of MW-CLI, not of a wiki, so an alias
+     * can't change it.
+     */
+    public function keep(): int
+    {
+        $keep = (string) $this->flag('keep');
+        ctype_digit($keep) || self::error('keep in the config file must be 0 or a larger number.');
+        return (int) $keep;
     }
 
     /**

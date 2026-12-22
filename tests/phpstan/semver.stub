@@ -1,0 +1,11 @@
+<?php
+
+// composer/semver comes with MediaWiki's vendor/, which the analysed MediaWiki sources lack.
+namespace Composer\Semver;
+
+class Semver
+{
+    public static function satisfies(string $version, string $constraints): bool
+    {
+    }
+}

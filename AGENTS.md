@@ -75,7 +75,7 @@ Behat notes:
 - Run new scenarios against MediaWiki 1.47 (`MW=1.47`) and with Semantic MediaWiki (`SMW=1`) as well as the default. The SMW job uploads the Behat coverage.
 - A scenario changes the test wiki through `MW_CLI_TEST_*` environment variables, which `tests/docker/setup` reads in `LocalSettings.php` (e.g. refuse uploads, another main cache, a database that is down). Each one is explained there.
 - Scenarios that download from a URL use the test wiki's own web server (`http://localhost/images/…`). Scripts it should run, such as redirects, go into `/var/www/html/scenario/`; `reset-wiki` removes them and uploaded files.
-- To measure coverage, start the test wiki with `COVERAGE=1 SMW=1`, run Behat, run the unit tests with pcov (see Commands), then `php tests/coverage/clover.php`. Every line of `src/` must be covered by `build/unit-clover.xml` and `build/behat-clover.xml` together.
+- To measure coverage, start the test wiki with `COVERAGE=1 SMW=1`, run Behat, run the unit tests with pcov (see Commands), then `php tests/coverage/clover.php`. Code that only runs on MariaDB, such as the mysqldump backup of `mw core update`, needs a second Behat run with `COVERAGE=1 DB=mariadb COMPOSE_PROFILES=mariadb` before `clover.php`, which merges both. Every line of `src/` must be covered by `build/unit-clover.xml` and `build/behat-clover.xml` together.
 
 CI is in `.github/workflows/` and uses inpsyde/reusable-workflows where one exists; the workflow files, `.codecov.yml`, `tools/docs.php` and `docs/_config.yml` explain their choices in comments. `composer.lock` is committed and resolved for PHP 8.1 (`config.platform`).
 

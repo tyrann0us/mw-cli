@@ -9,6 +9,13 @@ class IPUtils
     {
     }
 
+    /**
+     * @return array{string, int|false}|false
+     */
+    public static function splitHostAndPort(string $both): array|false
+    {
+    }
+
     public static function isValidRange(string $ipRange): bool
     {
     }

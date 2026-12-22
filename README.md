@@ -16,7 +16,8 @@ The [command reference](https://tyrann0us.github.io/mw-cli/commands.html) lists 
 * PHP 8.1 or later on the host that runs MediaWiki.
 * MediaWiki 1.43 or later.
 * Composer on the host, only for `mw cli package`, and git for packages from git repositories.
-* gpgv on the host, only for checking the signature of the release in `mw core verify-checksums`.
+* gpgv on the host, only for checking the signature of the release in `mw core verify-checksums` and `mw core update`.
+* mysqldump on the host, only for the database backup of `mw core update` on MySQL or MariaDB.
 * The AbuseFilter extension, only for `mw abusefilter`.
 * The Cargo extension, only for `mw cargo`.
 * The CirrusSearch extension, only for `mw search index`.
@@ -107,6 +108,12 @@ $ mw @prod site info
 ```
 
 With `ssh`, MW-CLI runs the command on that host through the `mw` installed there. `--ssh=[<user>@]<host>[:<port>][<path>]` does the same without an alias.
+
+Outside a section, `keep` sets how many release tarballs `~/.mw/cache/` keeps and how many backups of `mw core update` stay in `~/.mw/backups/` for each wiki. The default is 3; `0` keeps everything:
+
+```ini
+keep = 5
+```
 
 ## Extending MW-CLI
 

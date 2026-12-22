@@ -27,10 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # With SMW, every scenario runs, so this job uploads the Behat coverage.
+          # With SMW, every scenario runs, so this job uploads the Behat coverage. The MariaDB job
+          # adds the code that only runs there, such as the mysqldump backup of `mw core update`;
+          # Codecov merges both uploads.
           - { mw: '1.43', db: sqlite, smw: true, coverage: true }
           - { mw: '1.43', db: sqlite, smw: false, coverage: false }
-          - { mw: '1.43', db: mariadb, smw: false, coverage: false }
+          - { mw: '1.43', db: mariadb, smw: false, coverage: true }
           - { mw: '1.47', db: sqlite, smw: true, coverage: false }
           - { mw: '1.47', db: sqlite, smw: false, coverage: false }
           - { mw: '1.47', db: mariadb, smw: false, coverage: false }
