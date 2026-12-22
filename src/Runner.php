@@ -194,7 +194,7 @@ class Runner
             return true;
         }
         [$class, $method] = $this->resolve($this->args);
-        return $class::NEEDS_WIKI && $method !== null && empty($this->assoc['help']);
+        return $method !== null && self::loadsWiki($class, $method) && empty($this->assoc['help']);
     }
 
     /**
@@ -330,6 +330,18 @@ class Runner
     }
 
     /**
+     * Whether the subcommand loads MediaWiki: the class's NEEDS_WIKI, or, if that is a list,
+     * whether it names the method.
+     *
+     * @param class-string<Command> $class
+     */
+    private static function loadsWiki(string $class, string $method): bool
+    {
+        $needs = $class::NEEDS_WIKI;
+        return is_array($needs) ? in_array($method, $needs, true) : $needs;
+    }
+
+    /**
      * Dispatches to the command. Returns the exit code.
      */
     public function run(): int
@@ -346,7 +358,7 @@ class Runner
             }
             $this->validate();
             $instance = new $command($this);
-            if ($command::NEEDS_WIKI && $this->flag('user') !== null) {
+            if (self::loadsWiki($command, $method) && $this->flag('user') !== null) {
                 // An unknown --user fails every command, not only writes.
                 $instance->performer();
             }

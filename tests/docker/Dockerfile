@@ -19,6 +19,12 @@ RUN apt-get update \
 	&& printf 'Host remotecmd\n  HostName localhost\n  RemoteCommand echo RemoteCommand ran\nHost *\n  StrictHostKeyChecking no\n  UserKnownHostsFile /dev/null\n  LogLevel ERROR\n' > /root/.ssh/config \
 	&& ln -s /mw-cli/bin/mw /usr/local/bin/mw
 
+# Scenarios rewrite the scripts in /var/www/html/scenario/, often under the same name, and the
+# image's OPcache settings would keep serving the old one for up to a minute.
+RUN echo '/var/www/html/scenario/' > /usr/local/etc/php/opcache-blacklist.txt \
+	&& echo 'opcache.blacklist_filename=/usr/local/etc/php/opcache-blacklist.txt' \
+		> /usr/local/etc/php/conf.d/zz-opcache.ini
+
 ENV COMPOSER_ALLOW_SUPERUSER=1
 # MediaWiki's sources come from Wikimedia's GitHub mirrors, which have the same branches, to
 # spare Wikimedia's Gerrit the CI load and because GitHub is reached more reliably.
