@@ -10,7 +10,7 @@ use StatusValue;
 
 /**
  * Downloads a URL into a file through MediaWiki's HTTP client, which follows the wiki's proxy
- * settings, for `mw media import` and `mw extension install`.
+ * settings.
  */
 final class Download
 {

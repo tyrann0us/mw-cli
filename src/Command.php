@@ -37,7 +37,12 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
  */
 abstract class Command
 {
-    /** False for commands that run without loading MediaWiki. */
+    /**
+     * False for commands that run without loading MediaWiki. A list names the methods of the
+     * subcommands that load it, for a command whose subcommands differ.
+     *
+     * @var bool|list<string>
+     */
     public const NEEDS_WIKI = true;
 
     /**

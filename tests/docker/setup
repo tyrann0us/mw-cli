@@ -96,9 +96,9 @@ if ( getenv( 'MW_CLI_TEST_OATHAUTH' ) ) {
 if ( getenv( 'MW_CLI_TEST_CARGO' ) ) {
 	wfLoadExtension( 'Cargo' );
 }
-// For `mw extension install` and `mw skin install`: requests to mediawiki.org's API and to its
-// downloads go to the test wiki's own web server instead, to scripts and files that a scenario
-// puts into /var/www/html/scenario/.
+// For `mw extension install`, `mw skin install` and `mw core check-update`: requests to
+// mediawiki.org's API and to its downloads go to the test wiki's own web server instead, to
+// scripts and files that a scenario puts into /var/www/html/scenario/.
 if ( getenv( 'MW_CLI_TEST_EXTDIST' ) ) {
 	$wgHooks['MediaWikiServices'][] = static function ( $services ) {
 		$services->addServiceManipulator( 'HttpRequestFactory', static fn ( $factory ) => new class( $factory ) extends MediaWiki\Http\HttpRequestFactory {
