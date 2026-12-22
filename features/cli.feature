@@ -111,6 +111,10 @@ Feature: Run mw, get help and use global flags
       """
       /mw-cli
       """
+    When I run "mw cli info --field=mw_cli_phar_path"
+    Then STDOUT should be:
+      """
+      """
     When I run "mw cli info"
     Then STDOUT should contain:
       """
@@ -246,10 +250,15 @@ Feature: Run mw, get help and use global flags
       """
       mw 0.1.0-dev
       """
-    When I run "php /tmp/mw.phar cli info --field=mw_cli_dir"
+    When I run "php /tmp/mw.phar cli info --field=mw_cli_phar_path"
     Then STDOUT should be:
       """
       /tmp/mw.phar
+      """
+    When I run "php /tmp/mw.phar cli info --field=mw_cli_dir"
+    Then STDOUT should be:
+      """
+      phar:///tmp/mw.phar
       """
     When I run "rm -f /tmp/mw.phar"
 
@@ -276,10 +285,11 @@ Feature: Run mw, get help and use global flags
       | offline   | Can't download 'https://localhost:18443/releases'.    |
       | missing   | Can't download 'https://localhost:18443/releases'.    |
       | invalid   | Invalid release list from                             |
-      | insecure  | Refusing non-HTTPS URL 'http://localhost/'.           |
+      | insecure  | 'http://localhost/' isn't a secure URL.               |
       | loop      | Too many redirects while downloading                  |
-      | malformed | Invalid SHA-256 checksum file.                        |
-      | mismatch  | Downloaded file does not match the SHA-256 checksum.  |
+      | otherkey  | The download doesn't match the release's signature.   |
+      | mismatch  | The download doesn't match the release's signature.   |
       | corrupt   | Downloaded file is not a valid phar archive.          |
+      | rollback  | The download isn't version 1.0.1.                     |
       | write     | Can't write                                           |
       | rename    | Can't replace                                         |

@@ -50,7 +50,7 @@ Constraints that follow from loading MediaWiki in the same process:
 - Call MediaWiki only through `MediaWikiServices` (`getWikiPageFactory()`, `getPageUpdaterFactory()`, `getMovePageFactory()`, …). Avoid deprecated globals and static helpers, because they break between 1.43 and the next LTS.
 - Writes go through `PageUpdater` with an explicit actor and edit summary, so they show up in page history and recent changes like normal edits.
 
-Coverage must stay at 100%, so helpers are added together with their first caller.
+Coverage must stay at 100%, so helpers are added together with their first caller. `@codeCoverageIgnore` is only for code that can't run by design, such as a method a parent class requires but nothing calls; tests cover everything else.
 
 `Command` holds small helpers that aren't tied to one topic, such as `namespace()`, `limit()`, `performer()` and `statusText()`. Larger logic that several commands share goes into a small final class in `src/` (outside `src/Command/`, so it isn't taken for a command), which the commands create with the services they need: `Groups` serves `user`, `group` and `right`. A closed set of option values that several commands share is a backed enum whose `fromOption()` checks the option and names the valid values, like `Format` for `--format`; an option of a single command keeps its values in a constant.
 
@@ -96,7 +96,7 @@ Commands look and behave alike, so a new command follows the existing ones:
 
 ## Workflow
 
-- Use a strong model: Claude Opus 5.5, GPT-6.2 Sol or Gemini 4 Neon, a stronger model from the same provider, or a comparable model from another one. Faster models such as Claude Sonnet or Gemini 4 Hydrogen miss the edge cases the reviews below look for. Name the model in the PR description. If your agent can start subagents with a stronger model, use it for the implementation and the reviews.
+- Use a strong model: Claude Opus 5.5, GPT-6.2 Sol or Gemini 4 Neon, a stronger model from the same provider, or a comparable model from another one. Faster models such as Claude Sonnet or Gemini 4 Hydrogen miss the edge cases the reviews below look for. Name the model in the PR description. A pull request that doesn't name its model, or names a weaker one, may be closed. If your agent can start subagents with a stronger model, use it for the implementation and the reviews.
 - Keep the project generic. Don't name a specific wiki, organization, host, domain, server path or account anywhere: code, tests, fixtures, docs, commit messages, PR descriptions or comments. That also holds after testing against a real site. Use placeholders such as `wiki.example.org` or `/var/www/w` instead.
 - Commit messages follow Conventional Commits (`feat(page): add move subcommand`). Keep the body empty. The explanation goes in the PR description.
 - The tool is called MW-CLI; `mw` is only its command.

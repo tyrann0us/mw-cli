@@ -18,7 +18,7 @@ class CliUpdateTest extends TestCase
             $this->release('v0.1.9', 'https://example.org/0.1.9', draft: true),
             $this->release('v0.1.8', 'https://example.org/0.1.8', prerelease: true),
             $this->release('v0.1.7', 'http://example.org/0.1.7'),
-            $this->release('v0.1.6', 'https://example.org/0.1.6', withChecksum: false),
+            $this->release('v0.1.6', 'https://example.org/0.1.6', withSignature: false),
             $this->release('nightly', 'https://example.org/nightly'),
             ['tag_name' => 'v0.1.5', 'assets' => 'invalid'],
         ];
@@ -50,7 +50,7 @@ class CliUpdateTest extends TestCase
         string $baseUrl,
         bool $draft = false,
         bool $prerelease = false,
-        bool $withChecksum = true
+        bool $withSignature = true
     ): array {
 
         $assets = [
@@ -59,10 +59,10 @@ class CliUpdateTest extends TestCase
                 'browser_download_url' => "$baseUrl.phar",
             ],
         ];
-        if ($withChecksum) {
+        if ($withSignature) {
             $assets[] = [
-                'name' => 'mw.phar.sha256',
-                'browser_download_url' => "$baseUrl.phar.sha256",
+                'name' => 'mw.phar.sig',
+                'browser_download_url' => "$baseUrl.phar.sig",
             ];
         }
         return [

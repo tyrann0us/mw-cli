@@ -17,8 +17,9 @@ if (!is_dir($outDir) && !mkdir($outDir, 0755, true) && !is_dir($outDir)) {
     fwrite(STDERR, "Error: Can't create directory '$outDir'.\n");
     exit(1);
 }
-if (is_file($output)) {
-    unlink($output);
+if (is_file($output) && !unlink($output)) {
+    fwrite(STDERR, "Error: Can't replace '$output'.\n");
+    exit(1);
 }
 
 $phar = new Phar($output, 0, 'mw.phar');
@@ -49,6 +50,8 @@ foreach ($files as $file) {
     }
     $phar->addFile($file->getPathname(), $local);
 }
+// The public key that `mw cli update` checks the next release's signature against.
+$phar->addFile("$root/keys/release.pem", 'keys/release.pem');
 
 $stub = "#!/usr/bin/env php\n<?php\n"
     . "Phar::mapPhar('mw.phar');\n"

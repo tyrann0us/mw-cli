@@ -15,6 +15,13 @@
     <exclude name="WordPress.PHP.DiscouragedPHPFunctions"/>
     <exclude name="WordPress.PHP.DevelopmentFunctions"/>
     <exclude name="WordPress.Security.ValidatedSanitizedInput"/>
+    <!--
+    Deprecated upstream, and phpcs warns about them on every run. On PHP 8.1, what the
+    first two look for is a syntax error or a removed function anyway.
+    -->
+    <exclude name="Generic.Functions.CallTimePassByReference"/>
+    <exclude name="WordPress.PHP.POSIXFunctions"/>
+    <exclude name="WordPressVIPMinimum.Functions.DynamicCalls"/>
   </rule>
   <!--
   bootstrap.php replaces maintenance/run.php: it has to run at file scope, and MediaWiki
