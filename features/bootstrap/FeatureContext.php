@@ -147,9 +147,24 @@ class FeatureContext implements Context
         $this->assertSame((string) $code, (string) $this->code, 'Return code');
     }
 
+    /**
+     * `docker exec` into the wiki container, looked up once. `docker compose exec` reads the
+     * compose file on every call, which takes about as long again as the call itself.
+     */
+    private static function dockerExec(): string
+    {
+        static $prefix = null;
+        if ($prefix === null) {
+            // Without a running wiki, docker exec fails and resetWiki() says what to do.
+            $id = trim((string) shell_exec('docker compose ps -q wiki 2>/dev/null'));
+            $prefix = 'docker exec -i -w /var/www/html ' . escapeshellarg($id ?: 'wiki');
+        }
+        return $prefix;
+    }
+
     private function exec(string $command, ?string $stdin = null): void
     {
-        $prefix = getenv('MW_CLI_EXEC') ?: 'docker compose exec -T -w /var/www/html wiki';
+        $prefix = getenv('MW_CLI_EXEC') ?: self::dockerExec();
         // stderr goes to a file: reading two pipes one after the other can deadlock.
         $stderr = tempnam(sys_get_temp_dir(), 'mw-cli-stderr')
             ?: throw new RuntimeException('Could not create a temp file for stderr.');

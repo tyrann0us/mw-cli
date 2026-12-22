@@ -28,3 +28,6 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: root
       MARIADB_DATABASE: wiki
+    # The data lives in memory: every scenario restores the database, and the disk writes of
+    # that took longer than the scenario itself. Nothing has to survive the container.
+    tmpfs: /var/lib/mysql
