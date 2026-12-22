@@ -6,11 +6,12 @@ namespace MwCli\Command;
 
 use MwCli\Command;
 use MwCli\Formatter;
+use MwCli\PharUpdater;
 use MwCli\Runner;
 use Phar;
 
 /**
- * Shows information about mw itself.
+ * Shows information about mw itself and updates the phar archive.
  */
 class Cli extends Command
 {
@@ -62,5 +63,42 @@ class Cli extends Command
             'mw_cli_version' => Runner::VERSION,
             'config_files' => implode(', ', $this->cli->configFiles()),
         ], $assocArgs);
+    }
+
+    /**
+     * Updates the mw phar archive to the latest release.
+     *
+     * Updates to the newest release when no version flag is given.
+     *
+     * ## OPTIONS
+     *
+     * [--patch]
+     * : Limit updates to patch releases within the current minor version.
+     *
+     * [--minor]
+     * : Limit updates to minor releases within the current major version.
+     *
+     * [--major]
+     * : Limit updates to newer major releases.
+     *
+     * [--yes]
+     * : Update without asking.
+     *
+     * ## EXAMPLES
+     *
+     *     mw cli update
+     *     mw cli update --patch
+     *     mw cli update --minor --yes
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function update(array $args, array $assocArgs): void
+    {
+        $pharPath = Phar::running(false);
+        if ($pharPath === '') {
+            Runner::error('mw cli update only works when running from a phar archive.');
+        }
+        (new PharUpdater())->update($pharPath, $assocArgs);
     }
 }
