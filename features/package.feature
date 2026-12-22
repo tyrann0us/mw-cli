@@ -46,18 +46,18 @@ Feature: Command packages and extension commands
           }
       }
       """
-    When I run "rm -rf /tmp/pkg-home && HOME=/tmp/pkg-home mw package install /tmp/hello-pkg"
+    When I run "rm -rf /tmp/pkg-home && HOME=/tmp/pkg-home mw cli package install /tmp/hello-pkg"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-hello' (commands: hello).
       """
-    When I run "HOME=/tmp/pkg-home mw package list --fields=name,commands"
+    When I run "HOME=/tmp/pkg-home mw cli package list --fields=name,commands"
     Then STDOUT should be:
       """
       name	commands
       acme/mw-cli-hello	hello
       """
-    When I run "HOME=/tmp/pkg-home mw package list --limit=1 --format=count"
+    When I run "HOME=/tmp/pkg-home mw cli package list --limit=1 --format=count"
     Then STDOUT should be:
       """
       1
@@ -67,12 +67,12 @@ Feature: Command packages and extension commands
       """
       Hello from package!
       """
-    When I run "HOME=/tmp/pkg-home mw package uninstall acme/mw-cli-hello"
+    When I run "HOME=/tmp/pkg-home mw cli package uninstall acme/mw-cli-hello"
     Then STDOUT should be:
       """
       Success: Uninstalled package 'acme/mw-cli-hello'.
       """
-    When I run "HOME=/tmp/pkg-home mw package list --format=count"
+    When I run "HOME=/tmp/pkg-home mw cli package list --format=count"
     Then STDOUT should be:
       """
       0
@@ -83,13 +83,13 @@ Feature: Command packages and extension commands
       """
       Error: 'hello' is not a registered mw command.
       """
-    When I try "HOME=/tmp/pkg-home mw package uninstall acme/mw-cli-hello"
+    When I try "HOME=/tmp/pkg-home mw cli package uninstall acme/mw-cli-hello"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Package 'acme/mw-cli-hello' is not installed.
       """
-    When I try "HOME=/tmp/pkg-home mw package install invalid-pkg-name"
+    When I try "HOME=/tmp/pkg-home mw cli package install invalid-pkg-name"
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -101,7 +101,7 @@ Feature: Command packages and extension commands
         "name": "acme/mw-cli-empty"
       }
       """
-    When I run "HOME=/tmp/pkg-home mw package install /tmp/empty-cmd-pkg"
+    When I run "HOME=/tmp/pkg-home mw cli package install /tmp/empty-cmd-pkg"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-empty'.
@@ -115,13 +115,13 @@ Feature: Command packages and extension commands
         }
       }
       """
-    When I try "HOME=/tmp/pkg-home mw package install /tmp/broken-pkg"
+    When I try "HOME=/tmp/pkg-home mw cli package install /tmp/broken-pkg"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: composer exited with code
       """
-    When I run "HOME=/tmp/pkg-home mw package install /tmp/hello-pkg"
+    When I run "HOME=/tmp/pkg-home mw cli package install /tmp/hello-pkg"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-hello' (commands: hello).
@@ -171,7 +171,7 @@ Feature: Command packages and extension commands
           }
       }
       """
-    When I run "HOME=/tmp/pkg-home mw package install /tmp/hello-pkg-v2"
+    When I run "HOME=/tmp/pkg-home mw cli package install /tmp/hello-pkg-v2"
     And I run "HOME=/tmp/pkg-home mw hello"
     Then STDOUT should be:
       """
@@ -186,7 +186,7 @@ Feature: Command packages and extension commands
         }
       }
       """
-    When I try "HOME=/tmp/pkg-home mw package install /tmp/hello-pkg-v3"
+    When I try "HOME=/tmp/pkg-home mw cli package install /tmp/hello-pkg-v3"
     Then the return code should be 1
     When I run "HOME=/tmp/pkg-home mw hello"
     Then STDOUT should be:
@@ -194,7 +194,7 @@ Feature: Command packages and extension commands
       Hello v2!
       """
     When I run "rm -rf /tmp/hello-pkg-gone && mv /tmp/hello-pkg-v2 /tmp/hello-pkg-gone"
-    And I try "HOME=/tmp/pkg-home mw package install /tmp/hello-pkg-v3"
+    And I try "HOME=/tmp/pkg-home mw cli package install /tmp/hello-pkg-v3"
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -268,7 +268,7 @@ Feature: Command packages and extension commands
           }
       }
       """
-    When I run "rm -rf /tmp/clash-home && HOME=/tmp/clash-home mw package install /tmp/clash-pkg"
+    When I run "rm -rf /tmp/clash-home && HOME=/tmp/clash-home mw cli package install /tmp/clash-pkg"
     And I run "HOME=/tmp/clash-home mw help"
     Then STDOUT should contain:
       """
@@ -377,70 +377,70 @@ Feature: Command packages and extension commands
         ]
       }
       """
-    When I run "rm -rf /tmp/info-home && HOME=/tmp/info-home mw package install /tmp/info-pkg"
-    And I run "HOME=/tmp/info-home mw package list"
+    When I run "rm -rf /tmp/info-home && HOME=/tmp/info-home mw cli package install /tmp/info-pkg"
+    And I run "HOME=/tmp/info-home mw cli package list"
     Then STDOUT should contain:
       """
       name	authors	version	update	update_version
       Acme/MW-CLI-Info	Jane Doe, John Roe	1.2.0	none
       """
-    When I run "HOME=/tmp/info-home mw package get acme/mw-cli-info --skip-update-check --field=description"
+    When I run "HOME=/tmp/info-home mw cli package get acme/mw-cli-info --skip-update-check --field=description"
     Then STDOUT should be:
       """
       Says hello.
       """
-    When I run "HOME=/tmp/info-home mw package get Acme/MW-CLI-Info --field=update"
+    When I run "HOME=/tmp/info-home mw cli package get Acme/MW-CLI-Info --field=update"
     Then STDOUT should be:
       """
       none
       """
-    When I try "HOME=/tmp/info-home mw package get acme/missing"
+    When I try "HOME=/tmp/info-home mw cli package get acme/missing"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Package 'acme/missing' is not installed.
       """
-    When I run "HOME=/tmp/info-home mw package is-installed acme/mw-cli-info"
+    When I run "HOME=/tmp/info-home mw cli package is-installed acme/mw-cli-info"
     Then the return code should be 0
-    When I try "HOME=/tmp/info-home mw package is-installed acme/missing"
+    When I try "HOME=/tmp/info-home mw cli package is-installed acme/missing"
     Then the return code should be 1
-    When I run "HOME=/tmp/info-home mw package path"
+    When I run "HOME=/tmp/info-home mw cli package path"
     Then STDOUT should be:
       """
       /tmp/info-home/.mw/packages
       """
-    When I run "HOME=/tmp/info-home mw package path acme/mw-cli-info"
+    When I run "HOME=/tmp/info-home mw cli package path acme/mw-cli-info"
     Then STDOUT should be:
       """
       /tmp/info-home/.mw/packages/vendor/Acme/MW-CLI-Info
       """
-    When I run "HOME=/tmp/info-home mw package update acme/mw-cli-info"
+    When I run "HOME=/tmp/info-home mw cli package update acme/mw-cli-info"
     Then STDOUT should contain:
       """
       Success: Updated package 'acme/mw-cli-info'.
       """
-    When I run "HOME=/tmp/info-home mw package update"
+    When I run "HOME=/tmp/info-home mw cli package update"
     Then STDOUT should contain:
       """
       Success: Updated all packages.
       """
-    When I try "HOME=/tmp/info-home mw package update acme/missing"
+    When I try "HOME=/tmp/info-home mw cli package update acme/missing"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Package 'acme/missing' is not installed.
       """
-    When I run "MW_CLI_PACKAGES_DIR=/tmp/env-packages/ mw package path"
+    When I run "MW_CLI_PACKAGES_DIR=/tmp/env-packages/ mw cli package path"
     Then STDOUT should be:
       """
       /tmp/env-packages
       """
-    When I run "cd /tmp && MW_CLI_PACKAGES_DIR=env-packages mw package path"
+    When I run "cd /tmp && MW_CLI_PACKAGES_DIR=env-packages mw cli package path"
     Then STDOUT should be:
       """
       /tmp/env-packages
       """
-    When I try "MW_CLI_PACKAGES_DIR=/tmp/env-packages mw package update"
+    When I try "MW_CLI_PACKAGES_DIR=/tmp/env-packages mw cli package update"
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -452,12 +452,12 @@ Feature: Command packages and extension commands
       exit 1
       """
     When I run "chmod +x /tmp/failing-bin/composer"
-    And I run "PATH=/tmp/failing-bin:$PATH HOME=/tmp/info-home mw package list --fields=name,update"
+    And I run "PATH=/tmp/failing-bin:$PATH HOME=/tmp/info-home mw cli package list --fields=name,update"
     Then STDERR should contain:
       """
       Warning: Couldn't check for updates.
       """
-    When I try "PATH=/tmp/failing-bin:$PATH HOME=/tmp/info-home mw package install acme/mw-cli-other"
+    When I try "PATH=/tmp/failing-bin:$PATH HOME=/tmp/info-home mw cli package install acme/mw-cli-other"
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -526,7 +526,7 @@ Feature: Command packages and extension commands
       export GIT_CONFIG_KEY_1=url.file:///tmp/git-mirror/gitlab/.insteadOf
       export GIT_CONFIG_VALUE_1=https://gitlab.com/
       """
-    When I run "rm -rf /tmp/git-home /tmp/git-mirror /tmp/git-src/.git /tmp/git-nameless/.git && sh /tmp/git-commit.sh /tmp/git-src && HOME=/tmp/git-home mw package install file:///tmp/git-src"
+    When I run "rm -rf /tmp/git-home /tmp/git-mirror /tmp/git-src/.git /tmp/git-nameless/.git && sh /tmp/git-commit.sh /tmp/git-src && HOME=/tmp/git-home mw cli package install file:///tmp/git-src"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-git' (commands: git-version).
@@ -541,24 +541,24 @@ Feature: Command packages and extension commands
       two
       """
     When I run "sh /tmp/git-commit.sh /tmp/git-src"
-    And I run "HOME=/tmp/git-home mw package list --fields=name,update"
+    And I run "HOME=/tmp/git-home mw cli package list --fields=name,update"
     Then STDOUT should be:
       """
       name	update
       acme/mw-cli-git	available
       """
-    When I run "HOME=/tmp/git-home mw package get acme/mw-cli-git --field=update"
+    When I run "HOME=/tmp/git-home mw cli package get acme/mw-cli-git --field=update"
     Then STDOUT should be:
       """
       available
       """
-    When I run "HOME=/tmp/git-home mw package update"
+    When I run "HOME=/tmp/git-home mw cli package update"
     And I run "HOME=/tmp/git-home mw git-version"
     Then STDOUT should be:
       """
       two
       """
-    When I run "HOME=/tmp/git-home mw package install acme/mw-cli-git"
+    When I run "HOME=/tmp/git-home mw cli package install acme/mw-cli-git"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-git' (commands: git-version).
@@ -569,19 +569,19 @@ Feature: Command packages and extension commands
         "name": "acme/../../escape"
       }
       """
-    When I try "HOME=/tmp/git-home mw package install /tmp/escape-pkg"
+    When I try "HOME=/tmp/git-home mw cli package install /tmp/escape-pkg"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: No valid package name in '/tmp/escape-pkg/composer.json'.
       """
-    When I try "HOME=/tmp/git-home mw package install acme/mw-cli-git:^2.0"
+    When I try "HOME=/tmp/git-home mw cli package install acme/mw-cli-git:^2.0"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Package 'acme/mw-cli-git' comes from 'file:///tmp/git-src'. Uninstall it to install another version.
       """
-    When I try "HOME=/tmp/git-home mw package install file:///tmp/no-such-repo"
+    When I try "HOME=/tmp/git-home mw cli package install file:///tmp/no-such-repo"
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -592,15 +592,15 @@ Feature: Command packages and extension commands
       {}
       """
     When I run "sh /tmp/git-commit.sh /tmp/git-nameless"
-    And I try "HOME=/tmp/git-home mw package install file:///tmp/git-nameless"
+    And I try "HOME=/tmp/git-home mw cli package install file:///tmp/git-nameless"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: No valid package name in 'file:///tmp/git-nameless'.
       """
-    When I run "HOME=/tmp/git-home mw package uninstall acme/mw-cli-git"
+    When I run "HOME=/tmp/git-home mw cli package uninstall acme/mw-cli-git"
     And I run "mkdir -p /tmp/git-mirror/github /tmp/git-mirror/gitlab/acme && git clone -q --bare /tmp/git-src /tmp/git-mirror/gitlab/acme/mw-cli-git.git"
-    And I run ". /tmp/git-mirrors.sh && HOME=/tmp/git-home mw package install acme/mw-cli-git"
+    And I run ". /tmp/git-mirrors.sh && HOME=/tmp/git-home mw cli package install acme/mw-cli-git"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-git' (commands: git-version).
@@ -609,7 +609,7 @@ Feature: Command packages and extension commands
       """
       Warning: Package 'acme/mw-cli-git' isn't in any Composer repository. Installing it from 'https://gitlab.com/acme/mw-cli-git.git'.
       """
-    When I try ". /tmp/git-mirrors.sh && HOME=/tmp/git-home mw package install acme/mw-cli-nowhere"
+    When I try ". /tmp/git-mirrors.sh && HOME=/tmp/git-home mw cli package install acme/mw-cli-nowhere"
     Then the return code should be 1
 
   Scenario: Install command packages from .zip files
@@ -699,7 +699,7 @@ Feature: Command packages and extension commands
         }
       }
       """
-    When I run "rm -rf /tmp/zip-home /tmp/mw-cli-zip.zip /tmp/nameless.zip /tmp/bad.zip /tmp/zip-update.zip && mkdir -p /tmp/zip-home/.mw/packages && cp /tmp/zip-packages.json /tmp/zip-home/.mw/packages/composer.json && php /tmp/mkzip.php /tmp/zip-src /tmp/mw-cli-zip.zip && HOME=/tmp/zip-home mw package install /tmp/mw-cli-zip.zip"
+    When I run "rm -rf /tmp/zip-home /tmp/mw-cli-zip.zip /tmp/nameless.zip /tmp/bad.zip /tmp/zip-update.zip && mkdir -p /tmp/zip-home/.mw/packages && cp /tmp/zip-packages.json /tmp/zip-home/.mw/packages/composer.json && php /tmp/mkzip.php /tmp/zip-src /tmp/mw-cli-zip.zip && HOME=/tmp/zip-home mw cli package install /tmp/mw-cli-zip.zip"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-zip' (commands: zipped).
@@ -709,47 +709,47 @@ Feature: Command packages and extension commands
       """
       From a zip file.
       """
-    When I run "HOME=/tmp/zip-home mw package install file:///tmp/mw-cli-zip.zip"
+    When I run "HOME=/tmp/zip-home mw cli package install file:///tmp/mw-cli-zip.zip"
     Then STDOUT should contain:
       """
       Success: Installed package 'acme/mw-cli-zip' (commands: zipped).
       """
-    When I try "HOME=/tmp/zip-home mw package install file:///tmp/missing.zip"
+    When I try "HOME=/tmp/zip-home mw cli package install file:///tmp/missing.zip"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Can't download 'file:///tmp/missing.zip'.
       """
-    When I try "HOME=/tmp/zip-home mw package install ftp://localhost/mw-cli-zip.zip"
+    When I try "HOME=/tmp/zip-home mw cli package install ftp://localhost/mw-cli-zip.zip"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: 'ftp://localhost/mw-cli-zip.zip' isn't a secure URL. Use https:// instead.
       """
-    When I try "HOME=/tmp/zip-home mw package install /tmp/broken.zip"
+    When I try "HOME=/tmp/zip-home mw cli package install /tmp/broken.zip"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Can't extract '/tmp/broken.zip':
       """
     When I run "php /tmp/mkzip.php /tmp/zip-nameless /tmp/nameless.zip"
-    And I try "HOME=/tmp/zip-home mw package install /tmp/nameless.zip"
+    And I try "HOME=/tmp/zip-home mw cli package install /tmp/nameless.zip"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: No valid package name in '/tmp/nameless.zip'.
       """
     When I run "php /tmp/mkzip.php /tmp/zip-bad /tmp/bad.zip"
-    And I try "HOME=/tmp/zip-home mw package install /tmp/bad.zip"
+    And I try "HOME=/tmp/zip-home mw cli package install /tmp/bad.zip"
     Then the return code should be 1
     When I try "ls /tmp/zip-home/.mw/packages/local/acme | grep -q mw-cli-bad"
     Then the return code should be 1
     When I run "grep -q packagist.org /tmp/zip-home/.mw/packages/composer.json"
-    When I try "HOME=/tmp/zip-home mw package install .."
+    When I try "HOME=/tmp/zip-home mw cli package install .."
     Then the return code should be 1
     When I run "test -f /tmp/zip-home/.mw/packages/composer.json"
     When I run "php /tmp/mkzip.php /tmp/zip-update /tmp/zip-update.zip"
-    And I try "HOME=/tmp/zip-home mw package install /tmp/zip-update.zip"
+    And I try "HOME=/tmp/zip-home mw cli package install /tmp/zip-update.zip"
     Then the return code should be 1
     When I run "HOME=/tmp/zip-home mw zipped"
     Then STDOUT should be:
@@ -761,6 +761,6 @@ Feature: Command packages and extension commands
       """
       1
       """
-    When I run "HOME=/tmp/zip-home mw package uninstall acme/mw-cli-zip"
+    When I run "HOME=/tmp/zip-home mw cli package uninstall acme/mw-cli-zip"
     And I try "ls /tmp/zip-home/.mw/packages/local/acme | grep -q mw-cli-zip"
     Then the return code should be 1

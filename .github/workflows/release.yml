@@ -28,7 +28,7 @@ jobs:
       - name: Run commands from mw.phar
         run: |
           version=$(php build/mw.phar cli version)
-          test "$version" = "mw ${GITHUB_REF_NAME#v}"
+          test "$version" = "MW-CLI ${GITHUB_REF_NAME#v}"
           php build/mw.phar cli info
       # mw cli update checks this signature against keys/release.pem in the installed phar. The
       # private key reaches openssl only through a pipe, never a file. Checking the signature

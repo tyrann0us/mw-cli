@@ -33,6 +33,13 @@ Feature: Run mw, get help and use global flags
     Then STDOUT should be:
       """
       usage: mw cli info [--format=<format>] [--fields=<fields>] [--field=<field>]
+         or: mw cli package get <package> [--format=<format>] [--fields=<fields>] [--field=<field>] [--skip-update-check]
+         or: mw cli package install <package>
+         or: mw cli package is-installed <package>
+         or: mw cli package list [--limit=<n>] [--format=<format>] [--fields=<fields>] [--field=<field>] [--skip-update-check]
+         or: mw cli package path [<package>]
+         or: mw cli package uninstall <package>
+         or: mw cli package update [<package>...]
          or: mw cli update [--patch] [--minor] [--major] [--yes]
          or: mw cli version
 
@@ -41,7 +48,7 @@ Feature: Run mw, get help and use global flags
     When I run "mw help cli"
     Then STDOUT should contain:
       """
-        version  Prints the mw version.
+        version  Prints the MW-CLI version.
       """
 
   Scenario: Subcommands of several words are typed and shown as separate words
@@ -104,7 +111,7 @@ Feature: Run mw, get help and use global flags
     When I run "mw cli version"
     Then STDOUT should be:
       """
-      mw 0.1.0-dev
+      MW-CLI 0.1.0-dev
       """
     When I run "mw cli info --field=mw_cli_dir"
     Then STDOUT should be:
@@ -248,7 +255,7 @@ Feature: Run mw, get help and use global flags
     And I run "php /tmp/mw.phar cli version"
     Then STDOUT should contain:
       """
-      mw 0.1.0-dev
+      MW-CLI 0.1.0-dev
       """
     When I run "php /tmp/mw.phar cli info --field=mw_cli_phar_path"
     Then STDOUT should be:
@@ -266,9 +273,9 @@ Feature: Run mw, get help and use global flags
     When I run "sh /mw-cli/tests/docker/test-update success"
     Then STDOUT should contain:
       """
-      Success: Updated mw to 1.0.1.
-      mw 1.0.1
-      Success: mw 1.0.1 is already up to date.
+      Success: Updated MW-CLI to 1.0.1.
+      MW-CLI 1.0.1
+      Success: MW-CLI is at the latest version.
       """
 
   Scenario Outline: Fail a Phar update with a clear error

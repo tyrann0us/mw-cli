@@ -9,7 +9,7 @@ use PharException;
 use UnexpectedValueException;
 
 /**
- * Unpacks .zip and .tar.gz archives, for `mw package install` and `mw extension install`.
+ * Unpacks .zip and .tar.gz archives, for `mw cli package install` and `mw extension install`.
  */
 final class Archive
 {
