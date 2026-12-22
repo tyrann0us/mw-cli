@@ -101,7 +101,7 @@ class PackageTest extends TestCase
 
     public function testPackagesDirWithoutHomeFails(): void
     {
-        $runner = new Runner(['package', 'list'], $this->dir, null);
+        $runner = new Runner(['cli', 'package', 'list'], $this->dir, null);
         $this->expectException(ExitException::class);
         $this->expectExceptionMessage('nor HOME is set.');
         $runner->packagesDir();
@@ -177,7 +177,7 @@ class PackageTest extends TestCase
             "<?php\ntouch(__DIR__ . '/loaded');\n"
         );
 
-        $builtin = new Runner(['package', 'list'], $this->dir, $this->dir);
+        $builtin = new Runner(['cli', 'package', 'list'], $this->dir, $this->dir);
         $this->assertFalse($builtin->needsWiki());
         $builtin->validate();
         new Runner(['help', 'page'], $this->dir, $this->dir);

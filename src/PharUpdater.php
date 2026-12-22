@@ -27,16 +27,16 @@ final class PharUpdater
         $current = Runner::VERSION;
         $target = self::selectRelease($releases, $current, $scope);
         if ($target === null) {
-            Runner::success("mw $current is already up to date.");
+            Runner::success('MW-CLI is at the latest version.');
             return;
         }
 
-        Runner::confirm("Update mw from $current to {$target['version']}?", $assocArgs);
+        Runner::confirm("Update MW-CLI from $current to {$target['version']}?", $assocArgs);
         $signature = self::fetch($target['signature_url']);
         $archive = self::fetch($target['url']);
         self::verifySignature($archive, $signature);
         self::replacePhar($pharPath, $archive, $target['version']);
-        Runner::success("Updated mw to {$target['version']}.");
+        Runner::success("Updated MW-CLI to {$target['version']}.");
     }
 
     /**

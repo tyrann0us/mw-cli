@@ -81,7 +81,7 @@ class Runner
     /**
      * Package code runs only for commands that aren't built-in and for the list in `mw help`,
      * so a broken package can stop at most that list, not the other built-in commands such
-     * as `mw package uninstall`; --skip-packages gets that list back. Over SSH, the remote
+     * as `mw cli package uninstall`; --skip-packages gets that list back. Over SSH, the remote
      * host's packages count.
      */
     private function loadPackages(): void

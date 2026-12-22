@@ -18,7 +18,7 @@ class Maint extends Command
      * Runs a MediaWiki maintenance script through maintenance/run.php.
      *
      * Options after the script name go to the script. Put them after `--` if they clash
-     * with mw's own flags (--path, --ssh, --user, --quiet).
+     * with MW-CLI's own flags (--path, --ssh, --user, --quiet).
      *
      * ## OPTIONS
      *
