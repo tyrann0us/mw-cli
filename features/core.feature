@@ -118,3 +118,114 @@ Feature: Maintain the MediaWiki installation
       """
       Error: Can't look up the MediaWiki releases:
       """
+
+  # A stand-in release 1.2.3, served through MW_CLI_TEST_EXTDIST like the releases on
+  # releases.wikimedia.org. Nobody can sign it with the release key, so the scenarios that compare
+  # files run without gpgv, with only PHP's directory on the PATH.
+  Scenario: verify-checksums passes when the wiki's files match the release
+    Given a wiki
+    When I run "mkdir -p /var/www/html/scenario/src/mediawiki-1.2.3/includes /var/www/html/scenario/releases/1.2 && cp /var/www/html/index.php /var/www/html/scenario/src/mediawiki-1.2.3/ && echo changed > /var/www/html/scenario/src/mediawiki-1.2.3/includes/Defines.php && tar -czf /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz -C /var/www/html/scenario/src mediawiki-1.2.3 && echo none > /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz.sig"
+    And I run "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw core verify-checksums --version=1.2.3 --exclude=api.php,includes/Defines.php"
+    Then STDOUT should be:
+      """
+      Success: MediaWiki installation verifies against checksums.
+      """
+    And STDERR should contain:
+      """
+      Warning: gpgv isn't installed, so the signature of MediaWiki 1.2.3 isn't checked.
+      """
+    # The tarball is cached, so the second run doesn't download it again.
+    When I run "mv /var/www/html/scenario/releases/1.2 /var/www/html/scenario/gone"
+    And I run "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw core verify-checksums --version=1.2.3 --exclude=includes/Defines.php --format=json"
+    Then STDOUT should be:
+      """
+      []
+      """
+
+  Scenario: verify-checksums lists changed and missing files
+    Given a wiki
+    When I run "mkdir -p /var/www/html/scenario/src/mediawiki-1.2.3/includes /var/www/html/scenario/src/mediawiki-1.2.3/vendor /var/www/html/scenario/releases/1.2 && echo changed > /var/www/html/scenario/src/mediawiki-1.2.3/includes/Defines.php && echo new > /var/www/html/scenario/src/mediawiki-1.2.3/includes/MwCliGone.php && echo new > /var/www/html/scenario/src/mediawiki-1.2.3/includes/MwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongName.php && echo changed > /var/www/html/scenario/src/mediawiki-1.2.3/vendor/autoload.php && tar --format=pax -czf /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz -C /var/www/html/scenario/src mediawiki-1.2.3 && echo none > /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz.sig"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw core verify-checksums --version=1.2.3"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Warning: File doesn't verify against checksum: includes/Defines.php
+      """
+    And STDERR should contain:
+      """
+      Warning: File doesn't exist: includes/MwCliGone.php
+      """
+    And STDERR should contain:
+      """
+      Warning: File doesn't exist: includes/MwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongNameMwCliLongName.php
+      """
+    And STDERR should contain:
+      """
+      Error: MediaWiki installation doesn't verify against checksums.
+      """
+    # vendor/autoload.php differs too, but a directory can be left out.
+    When I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw core verify-checksums --version=1.2.3 --exclude=vendor --format=count"
+    Then the return code should be 1
+    And STDOUT should be:
+      """
+      3
+      """
+
+  Scenario: verify-checksums removes a tarball only when its signature is bad
+    Given a wiki
+    When I run "mkdir -p /var/www/html/scenario/src/mediawiki-1.2.3 /var/www/html/scenario/releases/1.2 && cp /var/www/html/index.php /var/www/html/scenario/src/mediawiki-1.2.3/ && tar -czf /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz -C /var/www/html/scenario/src mediawiki-1.2.3 && echo none > /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz.sig"
+    # gpgv can't read this signature, so it can't check the tarball, which stays in the cache.
+    # The signature doesn't, so the next run downloads it again.
+    And I try "MW_CLI_TEST_EXTDIST=1 mw core verify-checksums --version=1.2.3"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't check the signature of MediaWiki 1.2.3: gpgv: no valid OpenPGP data found.
+      """
+    And I run "test -e /root/.mw/cache/mediawiki-1.2.3.tar.gz && test ! -e /root/.mw/cache/mediawiki-1.2.3.tar.gz.sig"
+    # The release key's signature of another file, mediawiki-core-1.43.14.tar.gz: a bad signature.
+    When I run "echo iF0EABECAB0WIQQdmIZ+gpgsj+Crwl+babMQnTu3sAUCayGiegAKCRCbabMQnTu3sFdzAKCHLz1aDUCIOl6LmJ8xy5LCaVmT5wCg8sVyDoYVEx6KKbzwF/xTgUlKxSw= | base64 -d > /root/.mw/cache/mediawiki-1.2.3.tar.gz.sig"
+    And I try "MW_CLI_TEST_EXTDIST=1 mw core verify-checksums --version=1.2.3"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: MediaWiki 1.2.3 doesn't match its signature and was removed from the cache.
+      """
+    And I run "test ! -e /root/.mw/cache/mediawiki-1.2.3.tar.gz && test ! -e /root/.mw/cache/mediawiki-1.2.3.tar.gz.sig"
+
+  Scenario: verify-checksums fails without a download or with a version that isn't a release
+    Given a wiki
+    When I try "MW_CLI_TEST_EXTDIST=1 mw core verify-checksums --version=1.2.4"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't download MediaWiki
+      """
+    # The signature is there, the tarball isn't: no partial download stays in the cache.
+    When I run "mkdir -p /var/www/html/scenario/releases/1.2 && echo none > /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz.sig"
+    And I try "MW_CLI_TEST_EXTDIST=1 mw core verify-checksums --version=1.2.3"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't download MediaWiki 1.2.3:
+      """
+    And I run "test ! -e /root/.mw/cache/mediawiki-1.2.3.tar.gz.part"
+    # A tarball cut short must not pass as a release with fewer files.
+    When I run "mkdir -p /var/www/html/scenario/src/mediawiki-1.2.3 && cp /var/www/html/index.php /var/www/html/scenario/src/mediawiki-1.2.3/ && tar -cz -C /var/www/html/scenario/src mediawiki-1.2.3 | head -c 300 > /var/www/html/scenario/releases/1.2/mediawiki-1.2.3.tar.gz"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw core verify-checksums --version=1.2.3"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      mediawiki-1.2.3.tar.gz' is incomplete and was removed from the cache.
+      """
+    And I run "test ! -e /root/.mw/cache/mediawiki-1.2.3.tar.gz"
+    When I try "mw core verify-checksums --version=1.43"
+    Then STDERR should contain:
+      """
+      Error: '1.43' isn't the version of a MediaWiki release.
+      """
+    When I try "HOME=/proc mw core verify-checksums --version=1.2.3"
+    Then STDERR should contain:
+      """
+      Error: Can't create '/proc/.mw/cache'.
+      """

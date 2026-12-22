@@ -5,7 +5,7 @@ on:
     paths:
       - 'bin/mw'
       - 'src/**'
-      - 'keys/release.pem'
+      - 'keys/**'
       - 'tools/build-phar.php'
       - '.github/workflows/phar.yml'
   push:

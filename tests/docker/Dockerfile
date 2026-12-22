@@ -9,7 +9,7 @@ ARG SMW=0
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends openssh-server unzip git mariadb-client $PHPIZE_DEPS \
+	&& apt-get install -y --no-install-recommends openssh-server unzip git gpgv mariadb-client $PHPIZE_DEPS \
 	&& pecl install pcov && docker-php-ext-enable pcov && echo 'pcov.enabled=0' > /usr/local/etc/php/conf.d/zz-pcov.ini \
 	&& docker-php-ext-install pcntl \
 	&& apt-get purge -y $PHPIZE_DEPS && apt-get autoremove -y && rm -rf /var/lib/apt/lists/* \

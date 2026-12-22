@@ -50,6 +50,15 @@ class RunnerTest extends TestCase
         (new Runner(['page', 'list', '--user=Admin', '--nope'], $this->dir, null))->validate();
     }
 
+    public function testCacheDirNeedsHome(): void
+    {
+        $runner = new Runner([], $this->dir, '/home/me');
+        $this->assertSame('/home/me/.mw/cache', $runner->cacheDir());
+        $this->expectException(ExitException::class);
+        $this->expectExceptionMessage('HOME is not set.');
+        (new Runner([], $this->dir, null))->cacheDir();
+    }
+
     public function testCommandsAreDiscoveredFromFileNames(): void
     {
         $cli = new Runner([], $this->dir, null);
