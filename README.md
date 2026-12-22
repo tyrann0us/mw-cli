@@ -29,14 +29,14 @@ The [command reference](https://tyrann0us.github.io/mw-cli/commands.html) lists 
 
 On the host that runs MediaWiki, make sure `~/bin` is on your `PATH`.
 
-Download `mw.phar` and `mw.phar.sha256` from the [latest release](https://github.com/tyrann0us/mw-cli/releases/latest) into an empty directory. Run these commands there to check the download and install MW-CLI.
+Download `mw.phar` and `mw.phar.sig` from the [latest release](https://github.com/tyrann0us/mw-cli/releases/latest) and the public key [`keys/release.pem`](https://github.com/tyrann0us/mw-cli/blob/main/keys/release.pem) into an empty directory. Run these commands there to check the signature and install MW-CLI.
 
 ```sh
-sha256sum -c mw.phar.sha256 && install -Dm755 mw.phar ~/bin/mw
+openssl dgst -sha384 -verify release.pem -signature mw.phar.sig mw.phar && install -Dm755 mw.phar ~/bin/mw
 mw cli version
 ```
 
-Run `mw cli update` to install the latest stable release. MW-CLI asks for confirmation and checks the SHA-256 checksum before replacing the Phar. Use `--yes` to skip the prompt.
+Run `mw cli update` to install the latest stable release. MW-CLI asks for confirmation and checks the release's signature against the public key in the installed Phar before replacing it. Only the private key that stays with the project can make a valid signature, so a broken or replaced download fails the check. Use `--yes` to skip the prompt.
 
 To limit the update, choose one of these options.
 

@@ -32,10 +32,10 @@ final class PharUpdater
         }
 
         Runner::confirm("Update mw from $current to {$target['version']}?", $assocArgs);
-        $checksum = self::fetch($target['checksum_url']);
+        $signature = self::fetch($target['signature_url']);
         $archive = self::fetch($target['url']);
-        self::verifyChecksum($archive, $checksum);
-        self::replacePhar($pharPath, $archive);
+        self::verifySignature($archive, $signature);
+        self::replacePhar($pharPath, $archive, $target['version']);
         Runner::success("Updated mw to {$target['version']}.");
     }
 
@@ -57,10 +57,10 @@ final class PharUpdater
     }
 
     /**
-     * Picks the newest compatible release containing mw.phar and mw.phar.sha256 HTTPS assets.
+     * Picks the newest compatible release containing mw.phar and mw.phar.sig HTTPS assets.
      *
      * @param array<mixed> $releases
-     * @return array{version: string, url: string, checksum_url: string}|null
+     * @return array{version: string, url: string, signature_url: string}|null
      */
     public static function selectRelease(
         array $releases,
@@ -83,14 +83,15 @@ final class PharUpdater
         return $best;
     }
 
-    private static function verifyChecksum(string $contents, string $checksumFile): void
+    /**
+     * Unlike a checksum from the same release, the signature also fails for a replaced file.
+     * The openssl extension is there: the https:// downloads before would have failed without it.
+     */
+    private static function verifySignature(string $contents, string $signature): void
     {
-        if (!preg_match('/^([0-9a-fA-F]{64})(?:\s|$)/', trim($checksumFile), $match)) {
-            Runner::error('Invalid SHA-256 checksum file.');
-        }
-        $expected = strtolower($match[1]);
-        if (!hash_equals($expected, hash('sha256', $contents))) {
-            Runner::error('Downloaded file does not match the SHA-256 checksum.');
+        $key = (string) file_get_contents(dirname(__DIR__) . '/keys/release.pem');
+        if (openssl_verify($contents, $signature, $key, OPENSSL_ALGO_SHA384) !== 1) {
+            Runner::error("The download doesn't match the release's signature.");
         }
     }
 
@@ -100,11 +101,11 @@ final class PharUpdater
             !str_starts_with(strtolower($url), 'https://')
             || filter_var($url, FILTER_VALIDATE_URL) === false
         ) {
-            Runner::error("Refusing non-HTTPS URL '$url'.");
+            Runner::error("'$url' isn't a secure URL.");
         }
     }
 
-    private static function replacePhar(string $pharPath, string $contents): void
+    private static function replacePhar(string $pharPath, string $contents, string $version): void
     {
         $dir = dirname($pharPath);
         // Phar requires a recognized extension on the temporary archive.
@@ -120,9 +121,14 @@ final class PharUpdater
                 Runner::error("Can't write '$pharPath'.");
             }
             try {
-                new Phar($tmpPath);
+                $runner = (new Phar($tmpPath))['src/Runner.php']->getContent();
             } catch (Throwable) {
                 Runner::error('Downloaded file is not a valid phar archive.');
+            }
+            // The signature covers the file, not the tag it was published under, so an older
+            // signed phar under a newer tag would pass it. Read the version without running it.
+            if (!str_contains($runner, "public const VERSION = '$version';")) {
+                Runner::error("The download isn't version $version.");
             }
             // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Report below.
             if (!@rename($tmpPath, $pharPath)) {
@@ -186,7 +192,7 @@ final class PharUpdater
     }
 
     /**
-     * @return array{version: string, url: string, checksum_url: string}|null
+     * @return array{version: string, url: string, signature_url: string}|null
      */
     private static function releaseAssets(
         mixed $release,
@@ -224,7 +230,7 @@ final class PharUpdater
     }
 
     /**
-     * @return array{version: string, url: string, checksum_url: string}|null
+     * @return array{version: string, url: string, signature_url: string}|null
      */
     private static function extractReleaseUrls(string $version, mixed $assets): ?array
     {
@@ -232,7 +238,7 @@ final class PharUpdater
             return null;
         }
         $pharUrl = null;
-        $checksumUrl = null;
+        $signatureUrl = null;
         foreach ($assets as $asset) {
             $name = is_array($asset) ? ($asset['name'] ?? null) : null;
             $url = is_array($asset) ? ($asset['browser_download_url'] ?? null) : null;
@@ -242,13 +248,13 @@ final class PharUpdater
             if ($name === 'mw.phar') {
                 $pharUrl = $url;
             }
-            if ($name === 'mw.phar.sha256') {
-                $checksumUrl = $url;
+            if ($name === 'mw.phar.sig') {
+                $signatureUrl = $url;
             }
         }
-        if ($pharUrl === null || $checksumUrl === null) {
+        if ($pharUrl === null || $signatureUrl === null) {
             return null;
         }
-        return ['version' => $version, 'url' => $pharUrl, 'checksum_url' => $checksumUrl];
+        return ['version' => $version, 'url' => $pharUrl, 'signature_url' => $signatureUrl];
     }
 }

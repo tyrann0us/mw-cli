@@ -1,6 +1,13 @@
 name: 'Phar'
 on:
   pull_request:
+    # What goes into the phar, and how it is built.
+    paths:
+      - 'bin/mw'
+      - 'src/**'
+      - 'keys/release.pem'
+      - 'tools/build-phar.php'
+      - '.github/workflows/phar.yml'
   push:
     branches: [main]
   workflow_dispatch:
@@ -15,6 +22,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      # The oldest PHP that MW-CLI supports, so the phar is known to run there.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          coverage: none
       - name: Build mw.phar
         run: php -d phar.readonly=0 tools/build-phar.php build/mw.phar
       - name: Run commands from mw.phar

@@ -5,13 +5,17 @@ dir=$(mktemp -d)
 cd "$dir"
 trap 'if [ -n "${server:-}" ]; then kill "$server"; fi; rm -rf "$dir"' EXIT
 base=https://localhost:18443
+# A signing key of its own, which the test phars trust instead of the release key.
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out sign.pem 2>/dev/null
+openssl pkey -in sign.pem -pubout -out sign.pub
 for version in 1.0.0 1.0.1; do
     php -d phar.readonly=0 /mw-cli/tools/build-phar.php "$version.phar" "$version"
-    php -d phar.readonly=0 -- "$version.phar" "$base/releases" <<'PHP'
+    php -d phar.readonly=0 -- "$version.phar" "$base/releases" sign.pub <<'PHP'
 <?php
 $phar = new Phar($argv[1]);
 $file = "src/PharUpdater.php";
 $phar[$file] = preg_replace("#https://api.github.com/[^\\x27]+#", $argv[2], $phar[$file]->getContent());
+$phar["keys/release.pem"] = file_get_contents($argv[3]);
 PHP
 done
 mv 1.0.0.phar mw.phar
@@ -32,13 +36,13 @@ cd public
 printf 'HTTP/1.1 200 OK\r\n\r\n' > ok
 printf 'HTTP/1.1 302 Found\r\nLocation: %s/archive\r\n\r\n' "$base" > download
 cat ok ../1.0.1.phar > archive
-cat ok > checksum
-sha256sum ../1.0.1.phar >> checksum
+openssl dgst -sha384 -sign ../sign.pem -out sig ../1.0.1.phar
+cat ok sig > signature
 cat ok > releases
 cat >> releases <<EOF
 [{"tag_name":"v1.0.1","assets":[
     {"name":"mw.phar","browser_download_url":"$base/download"},
-    {"name":"mw.phar.sha256","browser_download_url":"$base/checksum"}
+    {"name":"mw.phar.sig","browser_download_url":"$base/signature"}
 ]}]
 EOF
 case "$1" in
@@ -46,9 +50,12 @@ case "$1" in
     invalid) cat ok > releases; echo invalid >> releases ;;
     insecure) printf 'HTTP/1.1 302 Found\r\nLocation: http://localhost/\r\n\r\n' > download ;;
     loop) printf 'HTTP/1.1 302 Found\r\nLocation: %s/download\r\n\r\n' "$base" > download ;;
-    malformed) cat ok > checksum; echo invalid >> checksum ;;
+    otherkey) openssl dgst -sha384 -sign ../key.pem -out sig ../1.0.1.phar; cat ok sig > signature ;;
+    rollback) cat ok ../mw.phar > archive
+        openssl dgst -sha384 -sign ../sign.pem -out sig ../mw.phar; cat ok sig > signature ;;
     mismatch) echo changed >> archive ;;
-    corrupt) echo invalid > bad; cat ok bad > archive; cat ok > checksum; sha256sum bad >> checksum ;;
+    corrupt) echo invalid > bad; cat ok bad > archive
+        openssl dgst -sha384 -sign ../sign.pem -out sig bad; cat ok sig > signature ;;
 esac
 openssl s_server -quiet -accept 127.0.0.1:18443 -cert ../cert.pem -key ../key.pem -HTTP &
 server=$!

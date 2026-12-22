@@ -59,7 +59,9 @@ class Cli extends Command
             'os' => php_uname('s') . ' ' . php_uname('r'),
             'php_binary' => PHP_BINARY,
             'php_version' => PHP_VERSION,
-            'mw_cli_dir' => Phar::running(false) ?: dirname(__DIR__, 2),
+            // In a phar, the directory is a phar:// URL and the phar's own path is separate.
+            'mw_cli_dir' => dirname(__DIR__, 2),
+            'mw_cli_phar_path' => Phar::running(false),
             'mw_cli_version' => Runner::VERSION,
             'config_files' => implode(', ', $this->cli->configFiles()),
         ], $assocArgs);
