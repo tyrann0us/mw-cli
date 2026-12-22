@@ -10,6 +10,9 @@ permissions:
 jobs:
   release:
     name: 'Build and publish mw.phar'
+    # The signing key is a secret of this environment, which runs only for v* tags and only after
+    # a maintainer approves the run. A workflow pushed on another branch can't read the key.
+    environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
