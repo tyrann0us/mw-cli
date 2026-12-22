@@ -153,13 +153,13 @@ class FeatureContext implements Context
      */
     private static function dockerExec(): string
     {
-        static $prefix = null;
-        if ($prefix === null) {
-            // Without a running wiki, docker exec fails and resetWiki() says what to do.
-            $id = trim((string) shell_exec('docker compose ps -q wiki 2>/dev/null'));
-            $prefix = 'docker exec -i -w /var/www/html ' . escapeshellarg($id ?: 'wiki');
-        }
-        return $prefix;
+        static $prefix;
+        // In the repo root, where the compose file is, wherever Behat was started.
+        $lookup = 'cd ' . escapeshellarg(dirname(__DIR__, 2))
+            . ' && docker compose ps -q wiki 2>/dev/null';
+        // Without a running wiki, docker exec fails and resetWiki() says what to do.
+        return $prefix ??= 'docker exec -i -w /var/www/html '
+            . escapeshellarg(trim((string) shell_exec($lookup)) ?: 'wiki');
     }
 
     private function exec(string $command, ?string $stdin = null): void
