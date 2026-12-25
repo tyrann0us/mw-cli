@@ -29,7 +29,7 @@ Feature: Update MediaWiki
       mkdir $S/src/new/includes/mwcli && echo '<?php // new' > $S/src/new/includes/mwcli/New.php
       cp $W/composer.json $S/src/new/
       # includes/Installer/ from MediaWiki 1.44 on.
-      I=$(basename $W/includes/[Ii]nstaller) && mkdir $S/src/new/includes/$I
+      I=$(basename $(dirname $W/includes/*/SqliteInstaller.php)) && mkdir $S/src/new/includes/$I
       cp $W/includes/$I/SqliteInstaller.php $W/includes/$I/MysqlInstaller.php $S/src/new/includes/$I/
       printf '<?php echo json_encode(["query" => ["pages" => [["revisions" => [["slots" => ["main" => ["content" => "releases[\\"%s\\"] = \\"2099-01-01\\""]]]]]]]]);' $next > $S/api.php
       """
@@ -120,7 +120,7 @@ Feature: Update MediaWiki
       W=/tmp/mw-cli-wiki S=/var/www/html/scenario
       cp $W/index.php /tmp/x && echo '// changed' >> /tmp/x && mv /tmp/x $W/index.php
       sed -i 's/"php": "[^"]*"/"php": ">=99"/' $S/src/new/composer.json
-      sed -i "s/minimumVersion = '[0-9.]*'/minimumVersion = '99.0'/; s/'MariaDB' => '[0-9.]*'/'MariaDB' => '99.0'/" $S/src/new/includes/[Ii]nstaller/*Installer.php
+      sed -i "s/minimumVersion = '[0-9.]*'/minimumVersion = '99.0'/; s/'MariaDB' => '[0-9.]*'/'MariaDB' => '99.0'/" $S/src/new/includes/*/*Installer.php
       cur=$(sed -n "s/.*'MW_VERSION', '\([^']*\)'.*/\1/p" $W/includes/Defines.php)
       sed -i "s/\"MediaWiki\": \"[^\"]*\"/\"MediaWiki\": \"<= $cur\"/" $W/extensions/UserMerge/extension.json
       ln -s /sys/kernel $W/extensions/MwCliReadOnly
