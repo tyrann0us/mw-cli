@@ -4,10 +4,20 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use Closure;
+use Composer\Semver\Semver;
+use MediaWiki\MainConfigNames;
+use MediaWiki\Registration\ExtensionRegistry;
 use MwCli\Command;
 use MwCli\Download;
+use MwCli\ExitException;
 use MwCli\Formatter;
+use MwCli\MwMaintenance;
+use MwCli\Package;
+use MwCli\Release;
 use MwCli\Runner;
+use Throwable;
+use Wikimedia\IPUtils;
 
 /**
  * Maintains the MediaWiki installation.
@@ -15,15 +25,13 @@ use MwCli\Runner;
 class Core extends Command
 {
     // update-db runs maintenance/update.php, which loads MediaWiki itself.
-    public const NEEDS_WIKI = ['checkUpdate', 'verifyChecksums'];
+    public const NEEDS_WIKI = ['checkUpdate', 'update', 'verifyChecksums'];
 
     public const NAMES = [
         'checkUpdate' => 'check-update',
         'updateDb' => 'update-db',
         'verifyChecksums' => 'verify-checksums',
     ];
-
-    private const DOWNLOADS = 'https://releases.wikimedia.org/mediawiki/';
 
     // Module:Version holds the newest release of each supported branch, for mediawiki.org's
     // version templates. Its source is Lua, one `releases["1.43.14"] = "<date>"` line each.
@@ -65,8 +73,8 @@ class Core extends Command
     public function checkUpdate(array $args, array $assocArgs): void
     {
         $releases = $this->releases();
-        $branch = self::branch(MW_VERSION);
-        $branches = array_map(self::branch(...), $releases);
+        $branch = Release::branch(MW_VERSION);
+        $branches = array_map(Release::branch(...), $releases);
         // A branch newer than every release, such as a master build, counts as supported.
         $newest = $branches[array_key_last($branches)];
         if (!in_array($branch, $branches, true) && version_compare($branch, $newest, '<')) {
@@ -79,13 +87,13 @@ class Core extends Command
         $rows = [];
         // Newest first, so each type gets its newest release.
         foreach (array_reverse($releases) as $version) {
-            $type = self::branch($version) === $branch ? 'minor' : 'major';
+            $type = Release::branch($version) === $branch ? 'minor' : 'major';
             if (version_compare($version, MW_VERSION, '>') && in_array($type, $types, true)) {
                 $rows[$type] ??= [
                     'version' => $version,
                     'update_type' => $type,
-                    'package_url' => self::DOWNLOADS
-                        . self::branch($version) . "/mediawiki-$version.tar.gz",
+                    'package_url' => Release::DOWNLOADS
+                        . Release::branch($version) . "/mediawiki-$version.tar.gz",
                 ];
             }
         }
@@ -95,6 +103,147 @@ class Core extends Command
         }
         $fields = ['version', 'update_type', 'package_url'];
         Formatter::items(array_values($rows), $assocArgs, $fields);
+    }
+
+    /**
+     * Updates MediaWiki to a newer release.
+     *
+     * Updates to the newest release of the wiki's branch, such as 1.43.14 for 1.43.2, or to the
+     * release given. Only for a wiki installed from the release tarball: a git checkout, or a
+     * wiki whose composer.local.json adds packages to vendor/, is refused.
+     *
+     * Checks first and stops before any change if a check fails: the PHP and database versions
+     * the release needs, extensions and skins that don't support it, core files that differ
+     * from the wiki's release (see `mw core verify-checksums`), write permissions and free disk
+     * space. Then, while the wiki is read-only, it backs up the database and the files it
+     * replaces into ~/.mw/backups/ and replaces the release's files, its bundled extensions and
+     * skins included. Last, it runs `mw core update-db`. LocalSettings.php, images/, other
+     * extensions and skins, and files that aren't part of a release stay. If a step fails, it
+     * puts the files back, makes the wiki read-only and says where the backup is.
+     *
+     * After an update, only the wiki's newest 3 backups stay, and the cache keeps the tarballs
+     * of the newest 3 versions. `keep = 5` in ~/.mw/config.ini or mw.ini changes that number;
+     * `keep = 0` keeps everything.
+     *
+     * ## OPTIONS
+     *
+     * [--version=<version>]
+     * : Update to this release, e.g. 1.47.1 for a major update.
+     *
+     * [--dry-run]
+     * : Only run the checks.
+     *
+     * [--force]
+     * : Replace core files that differ from the wiki's release too. The backup keeps them.
+     *
+     * [--skip-db-backup]
+     * : Don't back up the database, e.g. because it has a backup of its own. Needed without
+     * mysqldump, and for databases other than MySQL, MariaDB and SQLite.
+     *
+     * [--yes]
+     * : Update without asking.
+     *
+     * ## EXAMPLES
+     *
+     *     mw core update --dry-run
+     *     mw core update --version=1.47.1 --yes
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function update(array $args, array $assocArgs): void
+    {
+        $wiki = $this->cli->wikiPath();
+        $current = MW_VERSION;
+        $git = "'$wiki' is a git checkout. Update it with git.";
+        file_exists("$wiki/.git") && Runner::error($git);
+        is_file("$wiki/composer.local.json") && Runner::error(
+            'composer.local.json adds packages to vendor/, which the update would replace. '
+            . 'Update MediaWiki with Composer.'
+        );
+        preg_match('/^\d+\.\d+\.\d+$/', $current)
+            || Runner::error("MediaWiki $current isn't a release, so it can't be updated.");
+        $target = isset($assocArgs['version'])
+            ? (string) $assocArgs['version']
+            : $this->newestPatch();
+        if ($target === null) {
+            Runner::success('MediaWiki is at the latest version.');
+            return;
+        }
+        version_compare($target, $current, '>')
+            || Runner::error("MediaWiki $target isn't newer than $current.");
+        $keep = $this->cli->keep();
+        $old = iterator_to_array($this->release($current)->files());
+        $release = $this->release($target);
+        $source = $release->extract();
+        $new = iterator_to_array($release->files());
+        $replace = null;
+        try {
+            $replace = $this->updateTo($wiki, $target, $source, $old, $new, $assocArgs);
+        } finally {
+            $cache = $this->cli->cacheDir();
+            $versions = [$current, $target];
+            MwMaintenance::afterShutdown(
+                static function () use ($replace, $source, $cache, $keep, $versions): void {
+                    try {
+                        $replace === null || $replace();
+                    } finally {
+                        // Unpacked anew on every run, and as large as the wiki.
+                        Package::removeDir($source);
+                        Release::prune($cache, $keep, $versions);
+                    }
+                }
+            );
+        }
+    }
+
+    /**
+     * Checks the update from the release with the files $old to the one with the files $new,
+     * unpacked in $source. Returns the step that replaces the files, which runs after MediaWiki
+     * shut down (see MwMaintenance::afterShutdown()), or null for --dry-run.
+     *
+     * @param array<string,string> $old
+     * @param array<string,string> $new
+     * @param array<string,string|bool> $assocArgs
+     */
+    private function updateTo(
+        string $wiki,
+        string $target,
+        string $source,
+        array $old,
+        array $new,
+        array $assocArgs
+    ): ?Closure {
+
+        $current = MW_VERSION;
+        $removed = self::removed($old, $new);
+        $force = !empty($assocArgs['force']);
+        $skipDb = !empty($assocArgs['skip-db-backup']);
+        $problems = [
+            ...($force ? [] : $this->changed($old)),
+            ...$this->requirements($source),
+            ...$this->extensionProblems($wiki, array_keys($old), array_keys($new), $target, $force),
+            ...$this->spaceProblems($wiki, $source, array_keys($new + $removed), $skipDb),
+            ...($skipDb ? [] : $this->backupProblems()),
+            ...$this->readOnlyProblems(),
+        ];
+        foreach ($problems as $problem) {
+            Runner::warning($problem);
+        }
+        $problems === [] || Runner::error("MediaWiki can't be updated to $target.");
+        if (!empty($assocArgs['dry-run'])) {
+            Runner::success("MediaWiki can be updated from $current to $target.");
+            return null;
+        }
+        Runner::confirm("Update MediaWiki from $current to $target?", $assocArgs);
+        [$new, $removed] = [array_keys($new), array_keys($removed)];
+        return function () use ($wiki, $source, $current, $target, $new, $removed, $skipDb): void {
+            $backup = $this->replace($wiki, $source, $target, $new, $removed, $skipDb);
+            self::pruneBackups(dirname($backup), $this->cli->keep());
+            Runner::success(
+                "Updated MediaWiki from $current to $target. The backup is in '$backup'."
+            );
+        };
     }
 
     /**
@@ -132,8 +281,9 @@ class Core extends Command
      * Lists the files that differ from the release or are missing, and exits with 1 if there
      * are any. Files that the release doesn't contain, such as LocalSettings.php, images/ and
      * extensions installed separately, don't count. The tarball comes from
-     * releases.wikimedia.org and is kept in ~/.mw/cache/. If gpgv is installed, its signature
-     * is checked.
+     * releases.wikimedia.org and is kept in ~/.mw/cache/, together with those of the newest 3
+     * versions (see `keep` in `mw help core update`). If gpgv is installed, its signature is
+     * checked.
      *
      * ## OPTIONS
      *
@@ -157,28 +307,15 @@ class Core extends Command
      */
     public function verifyChecksums(array $args, array $assocArgs): void
     {
-        $version = (string) ($assocArgs['version'] ?? MW_VERSION);
-        if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
-            Runner::error("'$version' isn't the version of a MediaWiki release.");
-        }
-        $tarball = $this->release($version);
-        $wiki = $this->cli->wikiPath();
+        $release = $this->release((string) ($assocArgs['version'] ?? MW_VERSION));
+        Release::prune($this->cli->cacheDir(), $this->cli->keep(), [$release->version]);
         $exclude = array_map('trim', explode(',', (string) ($assocArgs['exclude'] ?? '')));
-        $prefix = "mediawiki-$version/";
         $rows = [];
-        foreach (self::tarFiles($tarball) as $name => $hash) {
-            $path = substr($name, strlen($prefix));
+        foreach ($this->differences($release->files()) as $path => $message) {
             // A file, or a directory with everything in it.
             $excluded = array_filter($exclude, static fn (string $skip): bool => $path === $skip
                 || str_starts_with($path, rtrim($skip, '/') . '/'));
-            $message = match (true) {
-                $excluded !== [] => null,
-                !is_file("$wiki/$path") => "File doesn't exist",
-                hash_file('sha256', "$wiki/$path") !== $hash
-                    => "File doesn't verify against checksum",
-                default => null,
-            };
-            if ($message !== null) {
+            if ($excluded === []) {
                 $rows[] = ['file' => $path, 'message' => $message];
             }
         }
@@ -197,137 +334,535 @@ class Core extends Command
     }
 
     /**
-     * The files in a .tar.gz with the SHA-256 hash of each, read in one pass without unpacking.
-     * PharData cuts paths longer than 100 bytes, which the release tarballs keep in pax headers.
-     *
-     * @return iterable<string,string>
+     * A release from the cache in ~/.mw/cache/, downloaded into it first if needed.
      */
-    private static function tarFiles(string $tarball): iterable
+    private function release(string $version): Release
     {
-        $tar = gzopen($tarball, 'rb') ?: Runner::error("Can't read '$tarball'.");
-        $paxPath = null;
-        // Each entry is a 512-byte header and its data, padded to 512 bytes. Zeros end the archive.
-        $header = self::read($tar, 512, $tarball);
-        for (; trim($header, "\0") !== ''; $header = self::read($tar, 512, $tarball)) {
-            $type = $header[156];
-            [$hash, $data] = self::entryData($tar, $header, $tarball);
-            if ($type === 'x') {
-                // An extended header for the next entry: "<length> path=<path>\n" among others.
-                $paxPath = preg_match('/^\d+ path=(.*)$/m', $data, $match) ? $match[1] : null;
+        $download = fn (): Download => new Download(
+            $this->services()->getHttpRequestFactory(),
+            $this->statusText(...),
+            true
+        );
+        return Release::get($version, $this->cli->cacheDir(), $download);
+    }
+
+    /**
+     * A release's files that differ in the wiki or are missing, with the message for each.
+     * Files the release doesn't contain don't count.
+     *
+     * @param iterable<string,string> $files The release's files, with their hashes.
+     * @return array<string,string>
+     */
+    private function differences(iterable $files): array
+    {
+        $wiki = $this->cli->wikiPath();
+        $differences = [];
+        foreach ($files as $path => $hash) {
+            $message = match (true) {
+                !is_file("$wiki/$path") => "File doesn't exist",
+                hash_file('sha256', "$wiki/$path") !== $hash
+                    => "File doesn't verify against checksum",
+                default => null,
+            };
+            if ($message !== null) {
+                $differences[$path] = $message;
+            }
+        }
+        return $differences;
+    }
+
+    /**
+     * The newest release of the wiki's branch if it's newer than the wiki, else null.
+     */
+    private function newestPatch(): ?string
+    {
+        $branch = Release::branch(MW_VERSION);
+        $releases = array_filter(
+            $this->releases(),
+            static fn (string $version): bool => Release::branch($version) === $branch
+        );
+        // Without its branch, the list doesn't tell whether the wiki is up to date.
+        $releases !== [] || Runner::error(
+            "MediaWiki $branch is no longer supported. Use --version to update to a supported "
+            . 'release; `mw core check-update` lists them.'
+        );
+        $newest = end($releases);
+        return version_compare($newest, MW_VERSION, '>') ? $newest : null;
+    }
+
+    /**
+     * Problems with core files that differ from the wiki's release, which the update would
+     * overwrite. Missing files don't matter: the update adds them.
+     *
+     * @param array<string,string> $old The files of the wiki's release, with their hashes.
+     * @return list<string>
+     */
+    private function changed(array $old): array
+    {
+        $problems = [];
+        foreach ($this->differences($old) as $path => $message) {
+            $message === "File doesn't exist" || $problems[] = "$message: $path";
+        }
+        if ($problems !== []) {
+            $problems[] = 'The update would replace the changed files. Use --force to replace them '
+                . 'anyway; the backup keeps them.';
+        }
+        return $problems;
+    }
+
+    /**
+     * Problems with the PHP and database versions that the release in $source needs: PHP from
+     * its composer.json, the database from its installer, which keeps the minimum versions in
+     * the source only. A version it doesn't state isn't checked.
+     *
+     * @return list<string>
+     */
+    private function requirements(string $source): array
+    {
+        $problems = [];
+        $composer = json_decode((string) file_get_contents("$source/composer.json"), true);
+        $php = $composer['require']['php'] ?? null;
+        // Without a suffix such as -1ubuntu2, which Semver doesn't take as a version.
+        $running = PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION . '.' . PHP_RELEASE_VERSION;
+        if (is_string($php) && !Semver::satisfies($running, $php)) {
+            $problems[] = "The release needs PHP $php, but this is PHP $running.";
+        }
+        $db = $this->services()->getConnectionProvider()->getReplicaDatabase();
+        $type = $db->getType();
+        $server = $db->getServerVersion();
+        // In includes/Installer/ from MediaWiki 1.44 on, includes/installer/ before.
+        $dir = is_dir("$source/includes/Installer") ? 'Installer' : 'installer';
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- an unknown type has none.
+        $installer = (string) @file_get_contents(
+            "$source/includes/$dir/" . ucfirst($type) . 'Installer.php'
+        );
+        // MySQL and MariaDB have a minimum each.
+        $pattern = $type === 'mysql'
+            ? "/'" . (str_contains($server, 'MariaDB') ? 'MariaDB' : 'MySQL') . "' => '([\d.]+)'/"
+            : '/\$minimumVersion = \'([\d.]+)\'/';
+        preg_match('/^[\d.]+/', $server, $running);
+        if (
+            preg_match($pattern, $installer, $minimum)
+            && version_compare($running[0] ?? '0', $minimum[1], '<')
+        ) {
+            $problems[] = "The release needs $type $minimum[1] or later, but the database is "
+                . "$server.";
+        }
+        return $problems;
+    }
+
+    /**
+     * Problems with loaded extensions and skins whose extension.json excludes the new release.
+     * Those that the new release bundles are replaced by its own and aren't checked. Warns about
+     * those it starts or stops bundling.
+     *
+     * @param list<string> $old The files of the wiki's release.
+     * @param list<string> $new The files of the new release.
+     * @return list<string>
+     */
+    private function extensionProblems(string $wiki, array $old, array $new, string $target, bool $force): array
+    {
+        [$before, $after] = [self::bundled($old), self::bundled($new)];
+        $problems = [];
+        // Its files would land on top of the copy in the wiki, loaded or not, which keeps the
+        // files the release lacks, so the two versions would mix.
+        foreach (array_keys(array_diff_key($after, $before)) as $key) {
+            $force || !file_exists("$wiki/$key") || $problems[] = "MediaWiki $target bundles "
+                . "$key, which is installed already. Use --force to replace its files with those "
+                . 'of the release.';
+        }
+        foreach (ExtensionRegistry::getInstance()->getAllThings() as $name => $info) {
+            // Relative to the wiki; one loaded from elsewhere stays as it is.
+            $dir = dirname((string) $info['path']);
+            $key = str_starts_with($dir, "$wiki/") ? substr($dir, strlen("$wiki/")) : '';
+            if (isset($after[$key])) {
                 continue;
             }
-            $name = rtrim(substr($header, 345, 155), "\0");
-            $name = $paxPath ?? ltrim("$name/" . rtrim(substr($header, 0, 100), "\0"), '/');
-            $paxPath = null;
-            // Plain files only, not directories, links or global headers. ponytail: GNU long names
-            // (type L) aren't read; the release tarballs use pax.
-            if ($type === '0' || $type === "\0") {
-                yield $name => $hash;
+            isset($before[$key]) && Runner::warning(
+                "MediaWiki $target no longer bundles $name, which stays at its current version."
+            );
+            $json = json_decode((string) file_get_contents((string) $info['path']), true);
+            $needs = $json['requires']['MediaWiki'] ?? null;
+            if (is_string($needs) && !Semver::satisfies($target, $needs)) {
+                $problems[] = "$name needs MediaWiki $needs.";
             }
         }
-        gzclose($tar);
+        return $problems;
     }
 
     /**
-     * Reads the data of the tar entry whose header was just read, and the padding after it.
+     * Files of the old release that the new one drops, such as removed classes. Extensions and
+     * skins that it no longer bundles at all stay installed.
      *
-     * @param resource $tar
-     * @return array{string, string} The data's SHA-256 hash, and the data itself for a pax
-     *     header (files can be large).
+     * @param array<string,string> $old
+     * @param array<string,string> $new
+     * @return array<string,string>
      */
-    // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
-    private static function entryData($tar, string $header, string $tarball): array
+    private static function removed(array $old, array $new): array
     {
-        $size = (int) octdec(trim(substr($header, 124, 12), " \0"));
-        $keep = $header[156] === 'x';
-        $hash = hash_init('sha256');
-        $data = '';
-        for ($left = $size; $left > 0; $left -= 1 << 20) {
-            $chunk = self::read($tar, min($left, 1 << 20), $tarball);
-            $data .= $keep ? $chunk : '';
-            hash_update($hash, $chunk);
-        }
-        if ($size % 512 > 0) {
-            self::read($tar, 512 - $size % 512, $tarball);
-        }
-        return [hash_final($hash), $data];
+        $dropped = array_diff_key(self::bundled(array_keys($old)), self::bundled(array_keys($new)));
+        return array_filter(
+            array_diff_key($old, $new),
+            static fn (string $path): bool => !isset($dropped[self::bundle($path)]),
+            ARRAY_FILTER_USE_KEY
+        );
     }
 
     /**
-     * A short read means a damaged download, which must not pass as a release with fewer files.
-     * It leaves the cache, so the next run downloads the release again.
+     * The directories of the extensions and skins that a release bundles, such as
+     * extensions/Cite, as keys.
      *
-     * @param resource $tar
+     * @param list<string> $files The files of the release.
+     * @return array<string,int>
      */
-    // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
-    private static function read($tar, int $length, string $tarball): string
+    private static function bundled(array $files): array
     {
-        $data = (string) gzread($tar, $length);
-        if (strlen($data) !== $length) {
-            unlink($tarball);
-            Runner::error("'$tarball' is incomplete and was removed from the cache.");
-        }
-        return $data;
+        return array_flip(array_filter(array_map(self::bundle(...), $files)));
     }
 
     /**
-     * The tarball of a release, from the cache or downloaded into it. The signature is checked
-     * on every run if gpgv is installed: MediaWiki publishes no checksums, only signatures.
+     * The directory of the bundled extension or skin that a file of a release belongs to, or ''.
      */
-    private function release(string $version): string
+    private static function bundle(string $file): string
     {
-        $dir = $this->cli->cacheDir();
+        return preg_match('#^(?:extensions|skins)/[^/]+(?=/)#', $file, $match) ? $match[0] : '';
+    }
+
+    /**
+     * Problems with writing the files: directories the update can't write to, and free disk
+     * space for the new files and for the backup of the old ones.
+     *
+     * @param list<string> $paths The files of the new release, and those it drops.
+     * @return list<string>
+     */
+    private function spaceProblems(string $wiki, string $source, array $paths, bool $skipDb): array
+    {
+        $dirs = [];
+        $needed = 0;
+        // ponytail: a mysqldump's size isn't known beforehand, so only SQLite counts.
+        $database = $skipDb ? null : $this->databaseFile();
+        $backup = $database !== null ? (int) filesize($database) : 0;
+        foreach ($paths as $path) {
+            // Each file is replaced by a rename, so its directory, or the first one that
+            // exists, must be writable.
+            $dir = dirname("$wiki/$path");
+            while (!is_dir($dir)) {
+                $dir = dirname($dir);
+            }
+            $dirs[$dir] = true;
+            $needed += is_file("$source/$path") ? (int) filesize("$source/$path") : 0;
+            $backup += is_file("$wiki/$path") ? (int) filesize("$wiki/$path") : 0;
+        }
+        $problems = [];
+        foreach (array_keys($dirs) as $dir) {
+            is_writable($dir) || $problems[] = "Can't write to '$dir'.";
+        }
+        $backups = dirname($this->cli->cacheDir());
+        return [...$problems, ...self::freeSpaceProblems([$wiki => $needed, $backups => $backup])];
+    }
+
+    /**
+     * @param array<string,int> $bytes The bytes each directory needs.
+     * @return list<string>
+     */
+    private static function freeSpaceProblems(array $bytes): array
+    {
+        // On one filesystem, both need room at once.
+        $needs = [];
+        foreach ($bytes as $dir => $size) {
+            $device = (int) (stat($dir) ?: ['dev' => 0])['dev'];
+            $needs[$device] = [$dir, ($needs[$device][1] ?? 0) + $size];
+        }
+        $problems = [];
+        foreach ($needs as [$dir, $size]) {
+            (float) disk_free_space($dir) >= $size || $problems[] = "'$dir' needs "
+                . (int) ceil($size / 1e6) . ' MB of free disk space.';
+        }
+        return $problems;
+    }
+
+    /**
+     * Problems with backing up the database: MySQL and MariaDB need mysqldump, SQLite is copied,
+     * other databases can't be backed up.
+     *
+     * @return list<string>
+     */
+    private function backupProblems(): array
+    {
+        $type = $this->config(MainConfigNames::DBtype);
+        exec('command -v mysqldump', $unused, $code);
+        $possible = $type === 'sqlite' || ($type === 'mysql' && $code === 0);
+        return $possible ? [] : [
+            "MW-CLI can't back up this $type database: it copies SQLite, and backs up MySQL and "
+            . 'MariaDB with mysqldump. Use --skip-db-backup if the database has a backup of its '
+            . 'own.',
+        ];
+    }
+
+    /**
+     * Backs up the database and the files, replaces the files and runs update.php. If anything
+     * fails, even a PHP error, the files are put back and the wiki is read-only: a database
+     * that update.php changed halfway needs a look before it's restored.
+     *
+     * The wiki is read-only from the backup on, so the backup misses no edit, until the files
+     * are replaced: update.php fails on a read-only wiki. Ctrl-C, a closed SSH connection
+     * and SIGTERM are ignored meanwhile, as they would stop the update halfway; update.php
+     * still gets them and fails, which puts the files back.
+     *
+     * @param list<string> $new The files of the new release.
+     * @param list<string> $removed Files of the old release that the new one drops.
+     */
+    private function replace(
+        string $wiki,
+        string $source,
+        string $target,
+        array $new,
+        array $removed,
+        bool $skipDb
+    ): string {
+
+        $backup = $this->backupDir() . '/mediawiki-' . MW_VERSION . '-' . date('YmdHis');
+        // Known before anything changes, so a rollback after any step removes only these.
+        $added = array_filter($new, static fn (string $path): bool => !is_file("$wiki/$path"));
+        $site = new Site($this->cli);
+        $reason = ['reason' => "MediaWiki is being updated to $target.", 'force' => true];
+        $site->readOnlyActivate([], $reason);
+        $previous = self::ignoreSignals();
+        $saved = [];
+        try {
+            Runner::progress("Backing up to '$backup'...");
+            $skipDb || $this->backupDatabase($backup);
+            // Until all are saved, none is replaced, so there's nothing to put back.
+            $saved = self::backupFiles($wiki, "$backup/files", [...$new, ...$removed]);
+            Runner::progress('Replacing the files...');
+            foreach ($new as $path) {
+                self::put("$source/$path", "$wiki/$path");
+            }
+            foreach ($removed as $path) {
+                is_file("$wiki/$path") && unlink("$wiki/$path");
+            }
+            $site->readOnlyDeactivate([], []);
+            // vendor/ comes with the release, which doesn't always match its composer.json
+            // (1.47.1 requires guzzle 7.17.0 and ships 7.18.0), so update.php's check of it
+            // would fail.
+            $this->maintenance(['update', '--quick', '--skip-external-dependencies']);
+        } catch (Throwable $exception) {
+            $exception->getMessage() === '' || Runner::warning($exception->getMessage());
+            $failed = self::restore($wiki, "$backup/files", $added, $saved);
+            self::rollbackError($site, $reason, $target, $backup, $failed === []);
+        } finally {
+            foreach ($previous as $signal => $handler) {
+                pcntl_signal($signal, $handler);
+            }
+        }
+        return $backup;
+    }
+
+    /**
+     * Ignores Ctrl-C, a closed SSH connection (SIGHUP) and a kill (SIGTERM), which would stop
+     * the update halfway, and returns their handlers before.
+     *
+     * @return array<int,mixed>
+     */
+    private static function ignoreSignals(): array
+    {
+        $previous = [];
+        foreach (function_exists('pcntl_signal') ? [SIGINT, SIGHUP, SIGTERM] : [] as $signal) {
+            $previous[$signal] = pcntl_signal_get_handler($signal);
+            pcntl_signal($signal, static fn () => null);
+        }
+        return $previous;
+    }
+
+    /**
+     * Copies those of $paths that the wiki has into $files, and returns them.
+     *
+     * @param list<string> $paths
+     * @return list<string>
+     */
+    private static function backupFiles(string $wiki, string $files, array $paths): array
+    {
+        $saved = array_values(
+            array_filter($paths, static fn (string $path): bool => is_file("$wiki/$path"))
+        );
+        foreach ($saved as $path) {
+            self::put("$wiki/$path", "$files/$path");
+        }
+        return $saved;
+    }
+
+    /**
+     * Makes the wiki read-only again after a failed update and ends with where things stand.
+     *
+     * @param array<string,string|bool> $reason
+     */
+    private static function rollbackError(
+        Site $site,
+        array $reason,
+        string $target,
+        string $backup,
+        bool $restored
+    ): never {
+
+        // Its error mustn't hide where the backup is.
+        try {
+            $site->readOnlyActivate([], $reason);
+            $readOnly = ', and the wiki is read-only.';
+        } catch (ExitException $exception) {
+            Runner::warning($exception->getMessage());
+            $readOnly = ", but the wiki isn't read-only.";
+        }
+        Runner::error(
+            "Can't update MediaWiki to $target. "
+            . ($restored ? 'Its files are back at ' : 'Not all of its files are back at ')
+            . MW_VERSION . "$readOnly The backup is in '$backup'."
+        );
+    }
+
+    /**
+     * update.php fails on a read-only wiki, and the update makes the wiki read-only through
+     * $wgReadOnlyFile, as `mw site read-only activate` does, which $wgReadOnly overrides.
+     *
+     * @return list<string>
+     */
+    private function readOnlyProblems(): array
+    {
+        $config = $this->services()->getMainConfig();
+        $dir = dirname((string) $config->get(MainConfigNames::ReadOnlyFile));
+        return array_values(array_filter([
+            $this->services()->getReadOnlyMode()->isReadOnly()
+                ? "The wiki is read-only, so update.php can't run. Make it editable first." : '',
+            $config->get(MainConfigNames::ReadOnly) !== null
+                ? '$wgReadOnly in LocalSettings.php decides whether the wiki is read-only, so the '
+                    . "update can't make it read-only. Remove the setting first." : '',
+            is_writable($dir) ? '' : "Can't write to '$dir', so the update can't make the wiki "
+                . 'read-only.',
+        ]));
+    }
+
+    /**
+     * ~/.mw/backups/<wiki path>, such as var%2Fwww%2Fw: each wiki has its own, so keep counts its
+     * backups only.
+     */
+    private function backupDir(): string
+    {
+        $name = rawurlencode(trim($this->cli->wikiPath(), '/'));
+        return dirname($this->cli->cacheDir()) . "/backups/$name";
+    }
+
+    /**
+     * Removes the backups in $dir beyond the newest $keep (0 keeps all). Only after an update
+     * that worked: after one that failed, its backup and the older ones may still be needed.
+     */
+    private static function pruneBackups(string $dir, int $keep): void
+    {
+        // Named mediawiki-<version>-<YmdHis>; the time at the end orders them.
+        $backups = glob("$dir/mediawiki-*") ?: [];
+        usort(
+            $backups,
+            static fn (string $one, string $two): int => strcmp(substr($two, -14), substr($one, -14))
+        );
+        foreach ($keep === 0 ? [] : array_slice($backups, $keep) as $backup) {
+            Package::removeDir($backup);
+        }
+    }
+
+    /**
+     * Puts the backed-up files back and removes the files that the update added. Goes on past
+     * a file it can't write, and returns those.
+     *
+     * @param array<string> $added
+     * @param list<string> $saved
+     * @return array<string>
+     */
+    private static function restore(string $wiki, string $files, array $added, array $saved): array
+    {
+        foreach ($added as $path) {
+            is_file("$wiki/$path") && unlink("$wiki/$path");
+        }
+        return array_filter(
+            $saved,
+            static fn (string $path): bool => !self::write("$files/$path", "$wiki/$path")
+        );
+    }
+
+    /**
+     * Copies a file, or fails.
+     */
+    private static function put(string $from, string $to): void
+    {
+        self::write($from, $to) || Runner::error("Can't write '$to'.");
+    }
+
+    /**
+     * Copies a file through a temporary one next to the target and a rename, so nothing reads
+     * a half-written file. Keeps whether it's executable. False if it can't.
+     */
+    private static function write(string $from, string $to): bool
+    {
+        $dir = dirname($to);
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The caller reports it.
+        is_dir($dir) || @mkdir($dir, 0755, true);
+        $temp = "$to.mw-cli-" . bin2hex(random_bytes(4));
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The caller reports it.
+        return @copy($from, $temp) && chmod($temp, fileperms($from) & 0777) && rename($temp, $to);
+    }
+
+    /**
+     * The SQLite database's file, or null for other databases.
+     */
+    private function databaseFile(): ?string
+    {
+        return $this->config(MainConfigNames::DBtype) === 'sqlite'
+            ? $this->config(MainConfigNames::SQLiteDataDir) . '/'
+                . $this->config(MainConfigNames::DBname) . '.sqlite'
+            : null;
+    }
+
+    /**
+     * Copies the SQLite database, or dumps MySQL or MariaDB with mysqldump, into $backup. The
+     * password goes through the environment, which other users can't read, not argv.
+     */
+    private function backupDatabase(string $backup): void
+    {
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Report below.
-        if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-            Runner::error("Can't create '$dir'.");
+        is_dir($backup) || @mkdir($backup, 0700, true) || Runner::error("Can't create '$backup'.");
+        $file = $this->databaseFile();
+        if ($file !== null) {
+            // The wiki is read-only, so the file doesn't change meanwhile. Its write-ahead log,
+            // if there is one, holds changes that aren't in the file yet.
+            self::put($file, "$backup/database.sqlite");
+            is_file("$file-wal") && self::put("$file-wal", "$backup/database.sqlite-wal");
+            return;
         }
-        $tarball = "$dir/mediawiki-$version.tar.gz";
-        $url = self::DOWNLOADS . self::branch($version) . "/mediawiki-$version.tar.gz";
-        $download = null;
-        foreach (["$tarball.sig" => "$url.sig", $tarball => $url] as $file => $from) {
-            if (is_file($file)) {
-                continue;
-            }
-            $download ??= new Download(
-                $this->services()->getHttpRequestFactory(),
-                $this->statusText(...),
-                true
-            );
-            // Under its own name only once it's complete, so an interrupted download isn't cached.
-            $failed = $download->toFile($from, "$file.part", ['timeout' => 600]);
-            if ($failed !== null) {
-                is_file("$file.part") && unlink("$file.part");
-                Runner::error("Can't download MediaWiki $version: $failed");
-            }
-            rename("$file.part", $file);
-        }
-        // The keys of the release managers, from https://www.mediawiki.org/keys/keys.txt. gpgv
-        // can't read them from a phar.
-        $key = "$dir/mediawiki-release.gpg";
-        copy(dirname(__DIR__, 2) . '/keys/mediawiki-release.gpg', $key);
-        $command = 'gpgv --keyring ' . escapeshellarg($key) . ' '
-            . escapeshellarg("$tarball.sig") . ' ' . escapeshellarg($tarball) . ' 2>&1';
-        exec($command, $output, $code);
-        // gpgv exits with 1 for a bad signature, and with 2 when it can't check one, e.g. for a
-        // damaged .sig or a key that isn't in keys.txt yet. A bad signature removes both files, as
-        // either can be the wrong one; otherwise only the .sig is downloaded again next time.
-        if ($code === 1) {
-            unlink($tarball);
-            unlink("$tarball.sig");
-            Runner::error(
-                "MediaWiki $version doesn't match its signature and was removed from the cache."
-            );
-        }
-        if ($code === 127) {
-            Runner::warning(
-                "gpgv isn't installed, so the signature of MediaWiki $version isn't checked."
-            );
-        } elseif ($code !== 0) {
-            unlink("$tarball.sig");
-            $reason = implode(' ', preg_grep('/^gpgv: /', $output) ?: []);
-            Runner::error("Can't check the signature of MediaWiki $version: $reason");
-        }
-        return $tarball;
+        // As MediaWiki reads it: "host:/path" names a socket, else a host with an optional port,
+        // an IPv6 address in brackets.
+        $server = (string) $this->config(MainConfigNames::DBserver);
+        $socket = str_contains($server, ':/') ? substr((string) strstr($server, ':/'), 1) : null;
+        $server = $socket === null ? $server : (string) strstr($server, ':/', true);
+        [$host, $port] = IPUtils::splitHostAndPort($server) ?: [$server, false];
+        $command = array_values(array_filter([
+            'mysqldump', '--single-transaction', '--no-tablespaces',
+            '--default-character-set=binary',
+            '--user=' . $this->config(MainConfigNames::DBuser), "--host=$host",
+            $port !== false ? "--port=$port" : '', $socket !== null ? "--socket=$socket" : '',
+            (string) $this->config(MainConfigNames::DBname),
+        ]));
+        $env = ['MYSQL_PWD' => (string) $this->config(MainConfigNames::DBpassword)] + getenv();
+        $pipes = [];
+        $output = [1 => ['file', "$backup/database.sql", 'w'], 2 => STDERR];
+        $process = proc_open($command, $output, $pipes, null, $env);
+        $dumped = $process !== false && proc_close($process) === 0;
+        $dumped || unlink("$backup/database.sql");
+        $dumped || Runner::error("Can't back up the database: mysqldump failed.");
+    }
+
+    /**
+     * A setting of the wiki.
+     */
+    private function config(string $name): mixed
+    {
+        return $this->services()->getMainConfig()->get($name);
     }
 
     /**
@@ -350,13 +885,5 @@ class Core extends Command
         $releases !== [] || Runner::error("Can't read the MediaWiki releases from mediawiki.org.");
         usort($releases, static fn (string $one, string $two): int => version_compare($one, $two));
         return $releases;
-    }
-
-    /**
-     * The release branch of a version: 1.43 for 1.43.14 or 1.43.0-rc.1.
-     */
-    private static function branch(string $version): string
-    {
-        return implode('.', array_slice(explode('.', $version), 0, 2));
     }
 }

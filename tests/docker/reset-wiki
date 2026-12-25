@@ -6,8 +6,10 @@ set -e
 find /var/www/html/images -mindepth 1 -maxdepth 1 ! -name .htaccess ! -name README -exec rm -rf {} +
 # Scripts a scenario serves through the test wiki's web server, e.g. redirects for URL imports.
 rm -rf /var/www/html/scenario
-# Release tarballs that the `mw core verify-checksums` scenarios downloaded.
-rm -rf /root/.mw/cache
+# Release tarballs that the `mw core verify-checksums` and `mw core update` scenarios downloaded,
+# the backups of `mw core update`, the copy of the wiki it updates, and what a scenario put into
+# /dev/shm to fill it up.
+rm -rf /root/.mw/cache /root/.mw/backups /tmp/mw-cli-wiki /dev/shm/.mw /dev/shm/fill
 # Extensions and skins that the `mw extension install` and `mw skin install` scenarios install.
 rm -rf /var/www/html/extensions/MwCliTest* /var/www/html/skins/MwCliTest*
 # A stand-in for PsySH, which the test wiki lacks (it's installed without dev packages).

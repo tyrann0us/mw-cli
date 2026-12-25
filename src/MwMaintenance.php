@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MwCli;
 
+use Closure;
 use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\Settings\SettingsBuilder;
 
@@ -15,6 +16,7 @@ class MwMaintenance extends Maintenance
 {
     private static Runner $cli;
     private static int $code = 0;
+    private static ?Closure $after = null;
 
     /**
      * Sets the runner that execute() hands control to. bootstrap.php calls it before setup.
@@ -25,11 +27,27 @@ class MwMaintenance extends Maintenance
     }
 
     /**
-     * The command's exit code, once execute() ran.
+     * Runs $step once MediaWiki has shut down, that is committed and run its deferred updates.
+     * For a step that replaces MediaWiki's files: the shutdown loads classes, which must come
+     * from the files MediaWiki started with.
      */
-    public static function exitCode(): int
+    public static function afterShutdown(Closure $step): void
     {
-        return self::$code;
+        self::$after = $step;
+    }
+
+    /**
+     * Runs the step of afterShutdown(), if any, and returns the exit code. bootstrap.php calls
+     * it after MediaWiki shut down.
+     */
+    public static function finish(bool $success): int
+    {
+        try {
+            self::$after === null || (self::$after)();
+        } catch (ExitException $exception) {
+            return Runner::report($exception);
+        }
+        return $success ? 0 : max(1, self::$code);
     }
 
     /**
