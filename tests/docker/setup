@@ -77,6 +77,10 @@ if ( $mainCache !== '' ) {
 if ( getenv( 'MW_CLI_TEST_NO_CACHE_EPOCH' ) ) {
 	$wgInvalidateCacheOnLocalSettingsChange = false;
 }
+// Another search engine, e.g. SearchEngineDummy, which can't search at all.
+if ( getenv( 'MW_CLI_TEST_SEARCH_TYPE' ) ) {
+	$wgSearchType = getenv( 'MW_CLI_TEST_SEARCH_TYPE' );
+}
 // A read-only wiki; the value is the reason $wgReadOnly gives.
 if ( getenv( 'MW_CLI_TEST_READ_ONLY' ) ) {
 	$wgReadOnly = getenv( 'MW_CLI_TEST_READ_ONLY' );

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use Countable;
 use Generator;
+use IteratorAggregate;
 use MediaWiki\Category\Category;
 use MediaWiki\Linker\LinksMigration;
 use MediaWiki\MainConfigNames;
@@ -17,6 +19,7 @@ use MwCli\Command;
 use MwCli\Format;
 use MwCli\Formatter;
 use MwCli\Runner;
+use StatusValue;
 use stdClass;
 use Wikimedia\Rdbms\IDBAccessObject;
 use Wikimedia\Rdbms\IReadableDatabase;
@@ -50,6 +53,7 @@ class Page extends Command
 
     // Rows per query of `page list`.
     private const LIST_BATCH = 500;
+    private const SEARCH_LIMIT = 10000;
 
     /**
      * Prints the wikitext of a page.
@@ -303,6 +307,11 @@ class Page extends Command
      * : Only pages in this category, e.g. Fruit or Category:Fruit. The prefix can be in the
      * wiki's language.
      *
+     * [--search=<query>]
+     * : Only pages that the wiki's search engine finds for this query, by text or title. They are
+     * sorted by --orderby, not by relevance. Only the first 10,000 matches count, and the search
+     * index can lag behind recent edits.
+     *
      * [--author=<username>]
      * : Only pages this user created, that is, whose earliest revision is theirs: a name, an ID
      * if no user has that name, or an IP address. Pages whose first revision hides the user don't
@@ -343,6 +352,7 @@ class Page extends Command
      *     mw page list --prefix=Sandbox/ --format=ids
      *     mw page list --category=Fruit --namespace=Category --field=title
      *     mw page list --author=Spammer --namespace=0 --field=title
+     *     mw page list --search='opening hours' --namespace=Help --field=title
      *     mw page list --no-redirect --orderby=length --order=desc --limit=10 --fields=title,length
      *
      * @param string[] $args
@@ -443,6 +453,10 @@ class Page extends Command
             // No page has ID 0, and an empty list would be invalid SQL.
             $query->where(['page_id' => $this->memberIds((string) $assocArgs['category']) ?: [0]]);
         }
+        if (isset($assocArgs['search'])) {
+            $ids = $this->searchIds((string) $assocArgs['search'], $namespace);
+            $query->where(['page_id' => $ids ?: [0]]);
+        }
         if (isset($assocArgs['author'])) {
             $query->where($this->createdBy($db, (string) $assocArgs['author']));
         }
@@ -471,6 +485,70 @@ class Page extends Command
             $ids[] = $member->getArticleID();
         }
         return $ids;
+    }
+
+    /**
+     * The IDs of the pages that the search engine finds by text or by title. Results for pages
+     * that no longer exist have ID 0, which matches no page.
+     *
+     * One request per search, not batches: offsets over results ranked by relevance can skip
+     * or repeat pages that rank the same, and CirrusSearch refuses offsets past 10,000 anyway.
+     *
+     * @return list<int>
+     */
+    private function searchIds(string $query, ?int $namespace): array
+    {
+        $query = trim($query);
+        $query === '' && Runner::error('--search needs a query.');
+        $engine = $this->services()->getSearchEngineFactory()->create();
+        // The engine searches only the namespaces that users search by default otherwise, and
+        // the main namespace in place of one it can't search.
+        $searchable = $this->services()->getSearchEngineConfig()->searchableNamespaces();
+        $namespace === null || isset($searchable[$namespace])
+            || Runner::error("The search engine can't search namespace $namespace.");
+        $engine->setNamespaces($namespace === null ? array_keys($searchable) : [$namespace]);
+        $engine->setLimitOffset(self::SEARCH_LIMIT);
+        $ids = [];
+        $searched = false;
+        $more = false;
+        foreach ([$engine->searchText(...), $engine->searchTitle(...)] as $search) {
+            $result = $this->searchResult($search($query));
+            $searched = $searched || $result !== null;
+            $ids += array_fill_keys($result[0] ?? [], true);
+            $more = $more || ($result[1] ?? false);
+        }
+        // Otherwise no page would look the same as no search.
+        $searched || Runner::error("This wiki's search engine can't search for '$query'.");
+        $more && Runner::warning('Only the first 10,000 matches are listed.');
+        return array_keys($ids);
+    }
+
+    /**
+     * The page IDs of search results and whether more follow, or null if the engine didn't
+     * search.
+     *
+     * @return array{list<int>, bool}|null
+     */
+    private function searchResult(mixed $result): ?array
+    {
+        // CirrusSearch wraps its results in a status, as it can fail.
+        $failed = $result instanceof StatusValue && !$result->isOK();
+        $failed && Runner::error($this->statusText($result));
+        $result = $result instanceof StatusValue ? $result->getValue() : $result;
+        // A result set, whose interface has another name from MediaWiki 1.44 on, or null if the
+        // engine doesn't search this way, as CirrusSearch doesn't by title.
+        if (!$result instanceof IteratorAggregate || !$result instanceof Countable) {
+            return null;
+        }
+        $ids = [];
+        foreach ($result as $match) {
+            // No title if it no longer parses, e.g. after its namespace was removed.
+            $ids[] = $match->getTitle()?->getArticleID() ?? 0;
+        }
+        // A full set counts too: CirrusSearch can't return the extra result that would tell.
+        $more = count($ids) >= self::SEARCH_LIMIT
+            || (method_exists($result, 'hasMoreResults') && $result->hasMoreResults());
+        return [$ids, $more];
     }
 
     /**
