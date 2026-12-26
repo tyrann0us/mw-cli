@@ -233,3 +233,207 @@ Feature: Export and import MediaWiki XML dumps
       """
       Imported 1 revision before the error.
       """
+
+  Scenario: Export pages as wikitext files and import them back
+    When I run "echo First | mw page create Alpha && echo Help text | mw page create Help:Guide && echo Sub | mw page create Alpha/Sub && echo Sure | mw page create '100% sure' && echo 'body { color: red; }' | mw page create MediaWiki:Mw-cli-test.css && echo Net | mw page create .NET"
+    And I run "mw export --format=wikitext --dir=/tmp/wikitext/pages Alpha Help:Guide Alpha/Sub '100% sure' MediaWiki:Mw-cli-test.css .NET"
+    Then STDOUT should be:
+      """
+      Success: Exported 6 pages to '/tmp/wikitext/pages'.
+      """
+    When I run "ls /tmp/wikitext/pages"
+    Then STDOUT should be:
+      """
+      %2ENET.wiki
+      100%25_sure.wiki
+      Alpha%2FSub.wiki
+      Alpha.wiki
+      Help:Guide.wiki
+      MediaWiki:Mw-cli-test.css.wiki
+      """
+    When I run "mw export --format=wikitext --dir=/tmp/wikitext/help --namespace=Help"
+    Then STDOUT should be:
+      """
+      Success: Exported 1 page to '/tmp/wikitext/help'.
+      """
+    # A newline at the end doesn't count as a change, as saving removes it.
+    When I run "echo Changed > /tmp/wikitext/pages/Alpha.wiki && echo New > /tmp/wikitext/pages/Beta.wiki && echo >> /tmp/wikitext/pages/Alpha%2FSub.wiki"
+    And I run "mw import --format=wikitext /tmp/wikitext/pages/Alpha.wiki /tmp/wikitext/pages/Alpha%2FSub.wiki /tmp/wikitext/pages/100%25_sure.wiki /tmp/wikitext/pages/%2ENET.wiki /tmp/wikitext/pages/Beta.wiki --summary='Sync'"
+    Then STDOUT should be like:
+      """
+      Success: Updated page 'Alpha' (revision {id}).
+      Success: Created page 'Beta' (revision {id}).
+      Success: Imported 2 of 5 pages.
+      """
+    When I run "mw page get Alpha"
+    Then STDOUT should be:
+      """
+      Changed
+      """
+    When I run "mw page history Beta --fields=comment"
+    Then STDOUT should contain:
+      """
+      Sync
+      """
+    When I run "mw export --format=wikitext --dir=/tmp/wikitext/all"
+    Then STDOUT should contain:
+      """
+      Success: Exported
+      """
+    When I run "ls /tmp/wikitext/all"
+    Then STDOUT should contain:
+      """
+      Beta.wiki
+      """
+
+  Scenario: Wikitext export and import check their input
+    When I try "mw export --format=html --dir=/tmp/wikitext"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid format 'html'. Use one of: xml, wikitext.
+      """
+    When I try "mw export --format=wikitext --file=/tmp/x.xml"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --file can't be used with --format=wikitext.
+      """
+    When I try "mw export --dir=/tmp/wikitext"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --dir can't be used with --format=xml.
+      """
+    When I try "mw export --format=wikitext Main_Page"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --format=wikitext needs --dir.
+      """
+    When I try "mw export --format=wikitext --dir=/etc/passwd/x Main_Page"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't create '/etc/passwd/x'.
+      """
+    When I try "mw export --format=wikitext --dir=/sys Main_Page"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't write to '/sys'.
+      """
+    When I run "mkdir -p /tmp/wikitext/taken/Main_Page.wiki && echo Api | mw page create Api && echo API | mw page create API && ln -s /tmp/elsewhere /tmp/wikitext/taken/Api.wiki"
+    And I run "mw export --format=wikitext --dir=/tmp/wikitext/taken Main_Page Api API"
+    Then STDOUT should be:
+      """
+      Success: Exported 2 pages to '/tmp/wikitext/taken'.
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Main Page': can't write '/tmp/wikitext/taken/Main_Page.wiki'.
+      Warning: Pages 'Api' and 'API' have file names that differ only in case.
+      """
+    # The link is replaced, not followed.
+    When I run "test ! -e /tmp/elsewhere && test ! -L /tmp/wikitext/taken/Api.wiki && echo replaced"
+    Then STDOUT should be:
+      """
+      replaced
+      """
+    # A page left in a namespace that is gone.
+    Given a file "/tmp/orphan.sql" with:
+      """
+      UPDATE page SET page_namespace = 3000 WHERE page_title = 'API';
+      """
+    When I run "mw maint sql /tmp/orphan.sql"
+    And I run "mw export --format=wikitext --dir=/tmp/wikitext/orphan"
+    Then STDERR should contain:
+      """
+      its title isn't valid any more.
+      """
+    # Text that is lost.
+    Given a file "/tmp/lose.sql" with:
+      """
+      UPDATE content SET content_address = 'tt:999999' WHERE content_id IN (SELECT slot_content_id FROM slots, page WHERE slot_revision_id = page_latest AND page_title = 'Main_Page');
+      """
+    When I run "mw maint sql /tmp/lose.sql"
+    And I run "mw export --format=wikitext --dir=/tmp/wikitext/lost Main_Page"
+    Then STDOUT should be:
+      """
+      Success: Exported 0 pages to '/tmp/wikitext/lost'.
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Main Page': its text can't be read.
+      """
+    # Line endings that saving changes, as from a Windows checkout, aren't a change either.
+    When I run "printf 'One\nTwo' | mw page create Lines && mkdir -p /tmp/wikitext/crlf && printf 'One\r\nTwo\r\n' > /tmp/wikitext/crlf/Lines.wiki"
+    And I run "mw import --format=wikitext /tmp/wikitext/crlf/Lines.wiki"
+    Then STDOUT should be:
+      """
+      Success: Imported 0 of 1 page.
+      """
+    # A content model that is no longer installed.
+    When I run "echo 'a {}' | mw page create MediaWiki:Gone.css"
+    Given a file "/tmp/gone.sql" with:
+      """
+      UPDATE content_models SET model_name = 'gone' WHERE model_name = 'css';
+      """
+    When I run "mw maint sql /tmp/gone.sql"
+    And I run "mw export --format=wikitext --dir=/tmp/wikitext/gone MediaWiki:Gone.css"
+    Then STDERR should contain:
+      """
+      Warning: Skipped page 'MediaWiki:Gone.css': its text can't be read.
+      """
+    When I run "echo 'b {}' > /tmp/wikitext/gone/MediaWiki:Gone.css.wiki"
+    And I try "mw import --format=wikitext /tmp/wikitext/gone/MediaWiki:Gone.css.wiki"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Page 'MediaWiki:Gone.css' has content model 'gone', which isn't installed.
+      """
+    When I try "mw import --format=wikitext '/tmp/wikitext/in/Notes#draft.wiki'"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      isn't named after a page, as in Help:Contents.wiki.
+      """
+    When I try "mw import dump.xml other.xml"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: An XML import takes one file.
+      """
+    When I try "mw import --format=wikitext /tmp/x.wiki --rootpage=Archive"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --rootpage can't be used with --format=wikitext.
+      """
+    When I try "mw import --format=wikitext -"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Wikitext is read from files named after their pages.
+      """
+    When I try "mw import --format=wikitext /tmp/notes.txt"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/notes.txt' isn't named after a page, as in Help:Contents.wiki.
+      """
+    When I run "mkdir -p /tmp/wikitext/in && echo A > '/tmp/wikitext/in/Foo bar.wiki' && echo B > /tmp/wikitext/in/Foo_bar.wiki && echo '{' > /tmp/wikitext/in/MediaWiki:Mw-cli-test.json.wiki"
+    And I try "mw import --format=wikitext '/tmp/wikitext/in/Foo bar.wiki' /tmp/wikitext/in/Foo_bar.wiki"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/wikitext/in/Foo bar.wiki' and '/tmp/wikitext/in/Foo_bar.wiki' are both page 'Foo bar'.
+      """
+    When I try "mw import --format=wikitext /tmp/wikitext/in/Foo_bar.wiki /tmp/wikitext/in/MediaWiki:Mw-cli-test.json.wiki"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/wikitext/in/MediaWiki:Mw-cli-test.json.wiki' isn't valid for page 'MediaWiki:Mw-cli-test.json': 
+      """
+    When I try "mw page get Foo_bar"
+    Then the return code should be 1

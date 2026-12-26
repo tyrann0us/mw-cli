@@ -5,34 +5,53 @@ declare(strict_types=1);
 namespace MwCli\Command;
 
 use ImportStreamSource;
+use MediaWiki\Content\Content;
+use MediaWiki\Content\ValidationParams;
 use MediaWiki\Permissions\Authority;
 use MediaWiki\Permissions\UltimateAuthority;
+use MediaWiki\Title\Title;
 use MwCli\Command;
+use MwCli\PageFormat;
 use MwCli\Runner;
 use StatusValue;
 use Throwable;
 
 /**
- * Imports pages from a MediaWiki XML dump.
+ * Imports pages from a MediaWiki XML dump, or from wikitext files.
  */
 class Import extends Command
 {
     /**
-     * Imports pages from a MediaWiki XML dump.
+     * Imports pages from a MediaWiki XML dump, or from wikitext files.
      *
      * Reads from `<file>`, or from stdin when `-` is passed.
      *
-     * Without --user, pages are imported whatever the user's rights, interface pages such as
-     * MediaWiki:Common.js included. With --user, pages the user can't edit are skipped; the
-     * import right isn't checked. If the import fails partway, the revisions before the error
+     * Without --user, an XML import imports pages whatever the user's rights, interface pages
+     * such as MediaWiki:Common.js included. With --user, pages the user can't edit are skipped;
+     * the import right isn't checked. If the import fails partway, the revisions before the error
      * stay imported. Revisions that already exist are skipped. Imported pages don't show up in
      * recent changes, and the page counts aren't updated; `mw maint rebuildrecentchanges` and
      * `mw maint initSiteStats --update` do that.
      *
+     * With --format=wikitext, each file holds the text of one page and is named after its
+     * title, as `mw export --format=wikitext` names it. The text is saved as an edit by the
+     * --user user with --summary, and the page is created if it doesn't exist. As with
+     * `mw page update`, the user's rights aren't checked. Files whose text the page already has
+     * are skipped. All files are read and checked before the first edit. If a hook such as a
+     * spam filter refuses an edit, the import stops there and the earlier edits stay.
+     *
      * ## OPTIONS
      *
-     * <file>
-     * : XML dump file to import, or `-` to read from stdin.
+     * <file>...
+     * : XML dump file to import, or `-` to read from stdin. With --format=wikitext, the .wiki
+     * files to import.
+     *
+     * [--format=<format>]
+     * : xml or wikitext. Default: xml.
+     *
+     * [--summary=<summary>]
+     * : Edit summary for wikitext imports. Without it, MediaWiki writes one only for blanked or
+     * replaced pages.
      *
      * [--username-prefix=<prefix>]
      * : Prefix for imported usernames. Default: imported.
@@ -48,14 +67,30 @@ class Import extends Command
      *     mw import dump.xml
      *     mw import - < dump.xml
      *     mw import dump.xml --rootpage=Archive --username-prefix=old
+     *     mw import --format=wikitext pages/*.wiki --summary='Sync from git'
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
      */
     public function __invoke(array $args, array $assocArgs): void
     {
-        $this->checkInput($args[0]);
-        $path = $args[0] === '-' ? 'php://stdin' : $args[0];
+        $xmlOnly = ['username-prefix', 'local-users', 'rootpage'];
+        $format = PageFormat::fromOption($assocArgs, $xmlOnly, ['summary']);
+        if ($format === PageFormat::Wikitext) {
+            $this->importWikitext($args, (string) ($assocArgs['summary'] ?? ''));
+            return;
+        }
+        count($args) === 1 || Runner::error('An XML import takes one file.');
+        $this->importXml($args[0], $assocArgs);
+    }
+
+    /**
+     * @param array<string,string|bool> $assocArgs
+     */
+    private function importXml(string $file, array $assocArgs): void
+    {
+        $this->checkInput($file);
+        $path = $file === '-' ? 'php://stdin' : $file;
         $source = ImportStreamSource::newFromFile($path);
         if (!$source->isOK()) {
             Runner::error($this->statusText($source));
@@ -109,7 +144,78 @@ class Import extends Command
             $failure = self::xmlError() ?? $exception->getMessage();
         }
         $failure === null || Runner::error(self::failure($failure, $revisions));
-        Runner::success('Imported ' . self::plural($pages, 'page') . " from '{$args[0]}'.");
+        Runner::success('Imported ' . self::plural($pages, 'page') . " from '$file'.");
+    }
+
+    /**
+     * Saves the text of each file to the page it is named after. All files are read, and their
+     * titles and contents checked, before the first edit.
+     *
+     * @param string[] $files
+     */
+    private function importWikitext(array $files, string $summary): void
+    {
+        $this->failIfReadOnly();
+        $titles = $this->services()->getTitleFactory();
+        $pages = $this->services()->getWikiPageFactory();
+        $edits = [];
+        foreach ($files as $file) {
+            $file === '-' && Runner::error('Wikitext is read from files named after their pages.');
+            $title = PageFormat::title($titles, $file)
+                ?? Runner::error("'$file' isn't named after a page, as in Help:Contents.wiki.");
+            $name = $title->getPrefixedText();
+            $other = $edits[$name][2] ?? null;
+            $other === null || Runner::error("'$other' and '$file' are both page '$name'.");
+            $edits[$name] = [$pages->newFromTitle($title), $this->newText($title, $file), $file];
+        }
+        // After all checks: the performer can be a system user that gets created.
+        $performer = $this->performer();
+        $count = 0;
+        foreach ($edits as $name => [$page, $content]) {
+            if ($content === null) {
+                continue;
+            }
+            $exists = $page->exists();
+            $flags = $exists ? EDIT_UPDATE : EDIT_NEW;
+            $revision = $this->saveContent($page, $content, $performer, $summary, $flags);
+            if ($revision === null) {
+                continue;
+            }
+            $count++;
+            $done = $exists ? 'Updated' : 'Created';
+            Runner::success("$done page '$name' (revision {$revision->getId()}).");
+        }
+        $total = count($edits);
+        Runner::success("Imported $count of " . self::plural($total, 'page') . '.');
+    }
+
+    /**
+     * The file's text as content of the page, checked as saving checks it, or null if the page
+     * already has it.
+     */
+    private function newText(Title $title, string $file): ?Content
+    {
+        $page = $this->services()->getWikiPageFactory()->newFromTitle($title);
+        $name = $title->getPrefixedText();
+        $model = $page->getContentModel();
+        $handlers = $this->services()->getContentHandlerFactory();
+        $handlers->isDefinedModel($model)
+            || Runner::error("Page '$name' has content model '$model', which isn't installed.");
+        $handler = $handlers->getContentHandler($model);
+        $content = $handler->unserializeContent(self::readText($file, 'Wikitext'));
+        // Not checked if unchanged, as the page's text may be older than a check that came later.
+        // Trailing whitespace doesn't count, as saving removes it.
+        $text = $this->pageText($title);
+        if ($text !== null && rtrim($text) === rtrim($content->serialize())) {
+            return null;
+        }
+        // The check that saving makes, which a handler such as Scribunto's makes stricter.
+        $flags = $page->exists() ? EDIT_UPDATE : EDIT_NEW;
+        $status = $handler->validateSave($content, new ValidationParams($page, $flags));
+        $status->isOK() || Runner::error(
+            "'$file' isn't valid for page '$name': " . $this->statusText($status)
+        );
+        return $content;
     }
 
     private function checkInput(string $file): void
