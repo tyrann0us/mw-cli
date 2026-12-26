@@ -237,17 +237,21 @@ abstract class Command
     }
 
     /**
-     * Saves the content, or returns null if the text didn't change.
+     * Saves the content, or returns null if the text didn't change. With $baseRevision, the
+     * revision the new content was made from, an edit saved since then ends the command.
      */
     protected function saveContent(
         PageIdentity $page,
         Content $content,
         User $performer,
         string $summary,
-        int $flags
+        int $flags,
+        ?int $baseRevision = null
     ): ?RevisionRecord {
 
         $updater = $this->services()->getPageUpdaterFactory()->newPageUpdater($page, $performer);
+        $baseRevision !== null && $updater->hasEditConflict($baseRevision)
+            && $this->checkStatus(StatusValue::newFatal('edit-conflict'));
         $updater->setContent(SlotRecord::MAIN, $content);
         $revision = $updater->saveRevision(
             CommentStoreComment::newUnsavedComment($summary),

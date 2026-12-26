@@ -7,10 +7,12 @@ namespace MwCli\Command;
 use Generator;
 use IteratorAggregate;
 use MediaWiki\Category\Category;
+use MediaWiki\Content\WikitextContent;
 use MediaWiki\Linker\LinksMigration;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\PageSelectQueryBuilder;
 use MediaWiki\Page\UndeletePage;
+use MediaWiki\Revision\RevisionAccessException;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
@@ -29,7 +31,7 @@ use Wikimedia\Rdbms\IReadableDatabase;
 class Page extends Command
 {
     public const GROUPS = [
-        'category' => 'Lists the categories of a page.',
+        'category' => 'Lists, adds and removes the categories of a page.',
         'revision' => 'Prints a revision of a page, or the diff between two.',
     ];
 
@@ -590,6 +592,55 @@ class Page extends Command
     }
 
     /**
+     * Adds a page to categories.
+     *
+     * Appends a [[Category:…]] link for each category to the end of the page's wikitext, in one
+     * edit. A category the page is already in, through a link or a template, is skipped with a
+     * warning. Links added to a template also put the pages that use it into the categories,
+     * unless you move them into a <noinclude> tag.
+     *
+     * ## OPTIONS
+     *
+     * <title>
+     * : Page title.
+     *
+     * <category>...
+     * : Categories, e.g. Fruit or Category:Fruit.
+     *
+     * [--summary=<summary>]
+     * : Edit summary.
+     *
+     * ## EXAMPLES
+     *
+     *     mw page category add Apple Fruit 'Red things'
+     *     mw page category add Apple Category:Fruit --summary='Sort fruit'
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function categoryAdd(array $args, array $assocArgs): void
+    {
+        [$title, $text, $latest] = $this->wikitextPage(array_shift($args));
+        $name = $title->getPrefixedText();
+        $before = $this->categoriesOf($title, $text);
+        $added = [];
+        foreach ($this->categories($args) as $key => $category) {
+            if (isset($before[$key])) {
+                Runner::warning("Page '$name' is already in category '{$category->getText()}'.");
+                continue;
+            }
+            $added[$key] = $category;
+            $text = rtrim($text) . "\n[[{$category->getPrefixedText()}]]";
+        }
+        $after = $added ? $this->categoriesOf($title, $text) : [];
+        foreach (array_diff_key($added, $after) as $category) {
+            Runner::error("A link to category '{$category->getText()}' at the end of page '$name'"
+                . " would have no effect: the text ends in a comment or <includeonly> tag.");
+        }
+        $this->saveCategories($title, $text, $latest, $added, $assocArgs, 'Added');
+    }
+
+    /**
      * Lists the categories of a page.
      *
      * Categories are sorted by name. Hidden categories are included.
@@ -637,6 +688,64 @@ class Page extends Command
             $rows[] = ['title' => $category];
         }
         Formatter::items($rows, $assocArgs, ['title']);
+    }
+
+    /**
+     * Removes a page from categories.
+     *
+     * Removes the [[Category:…]] links to each category from the page's wikitext, in one edit,
+     * whatever their spelling or sort key. A line that held only such links is removed as well.
+     * Links in comments and in nowiki, pre and includeonly tags are left alone. If a template
+     * adds the category, or the page isn't in it, the command warns and leaves it.
+     *
+     * ## OPTIONS
+     *
+     * <title>
+     * : Page title.
+     *
+     * <category>...
+     * : Categories, e.g. Fruit or Category:Fruit.
+     *
+     * [--summary=<summary>]
+     * : Edit summary.
+     *
+     * ## EXAMPLES
+     *
+     *     mw page category remove Apple Vegetables
+     *     mw page category remove Apple Category:Stubs --summary='Not a stub'
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function categoryRemove(array $args, array $assocArgs): void
+    {
+        [$title, $text, $latest] = $this->wikitextPage(array_shift($args));
+        $name = $title->getPrefixedText();
+        $targets = $this->categories($args);
+        $before = $this->categoriesOf($title, $text);
+        $removed = [];
+        $text = $this->replaceCategoryLinks(
+            $text,
+            // Only categories MediaWiki counts, so not a redirect's target or a link in an
+            // extension tag.
+            static function (string $key) use ($targets, $before, &$removed): bool {
+                $remove = isset($targets[$key], $before[$key]);
+                $remove && $removed[$key] = $targets[$key];
+                return $remove;
+            }
+        );
+        // The page can stay in a category through a template or a link this can't read.
+        $after = $removed ? $this->categoriesOf($title, $text) : $before;
+        foreach ($targets as $key => $category) {
+            $label = $category->getText();
+            isset($after[$key]) && Runner::warning("Page '$name' stays in category '$label',"
+                . ' which a template or a link that wasn\'t removed adds.');
+            isset($before[$key])
+                || Runner::warning("Page '$name' isn't in category '$label'.");
+        }
+        // In the order given, not the order in the text.
+        $removed = array_intersect_key($targets, $removed);
+        $this->saveCategories($title, $text, $latest, $removed, $assocArgs, 'Removed');
     }
 
     /**
@@ -1017,6 +1126,132 @@ class Page extends Command
             $purged = $this->services()->getWikiPageFactory()->newFromTitle($title)->doPurge();
             $stopped = "A hook stopped purging page '$name'.";
             $purged ? Runner::success("Purged page '$name'.") : Runner::warning($stopped);
+        }
+    }
+
+    /**
+     * The page, its current wikitext and the revision of that text, for the category
+     * subcommands, which edit the text.
+     *
+     * @return array{Title, string, int}
+     */
+    private function wikitextPage(?string $name): array
+    {
+        $title = $this->title((string) $name);
+        $page = $this->services()->getWikiPageFactory()->newFromTitle($title);
+        $page->loadPageData(IDBAccessObject::READ_LATEST);
+        $page->exists() || $this->missing($title);
+        $name = $title->getPrefixedText();
+        // The model from the page table, so one that isn't installed any more ends here.
+        $page->getContentModel() === CONTENT_MODEL_WIKITEXT
+            || Runner::error("Page '$name' isn't wikitext.");
+        try {
+            $text = (string) $page->getContent(RevisionRecord::RAW)?->serialize();
+        } catch (RevisionAccessException) {
+            Runner::error("The text of page '$name' can't be read.");
+        }
+        return [$title, $text, $page->getLatest()];
+    }
+
+    /**
+     * Calls $remove with the DB key of each category link in the wikitext, and returns the text
+     * without the links it returns true for; a line that held only such links goes, too.
+     *
+     * Links in comments and in nowiki, pre, syntaxhighlight, source and includeonly tags are
+     * skipped: they don't put this page in the category. Nor does a link that starts with a
+     * colon, as in [[:Category:Fruit]], which links to the category page.
+     *
+     * @param callable(string): bool $remove
+     */
+    private function replaceCategoryLinks(string $text, callable $remove): string
+    {
+        $titles = $this->services()->getTitleFactory();
+        // Comments and includeonly run to the end if they aren't closed; the other tags are only
+        // tags if they are, and <nowiki/> holds nothing.
+        $skip = '<!--.*?(?:-->|$)|<includeonly\b[^>\/]*>.*?(?:<\/includeonly\s*>|$)'
+            . '|<(nowiki|pre|syntaxhighlight|source)\b[^>\/]*>.*?<\/\1\s*>';
+        $text = preg_replace_callback(
+            "/$skip|\\[\\[([^\\[\\]|]*)(?:\\|[^\\[\\]]*)?\\]\\]/is",
+            static function (array $match) use ($titles, $remove): string {
+                // Percent escapes count, as in [[Category:Red%20fruit]].
+                $target = rawurldecode($match[2] ?? '');
+                $link = $target === '' || str_starts_with(ltrim($target, ' _'), ':')
+                    ? null
+                    : $titles->newFromText($target);
+                $category = $link?->getNamespace() === NS_CATEGORY;
+                // A NUL marks the place, so a line left empty can go below.
+                return $category && $remove($link->getDBkey()) ? "\0" : $match[0];
+            },
+            $text
+        ) ?? Runner::error('Reading the category links failed: ' . preg_last_error_msg() . '.');
+        // A line left empty goes; so do spaces after a link at the start of a line, which would
+        // make the line preformatted.
+        $text = (string) preg_replace('/^[ \t]*\0[ \t\0]*(?:\n|$)|^\0[ \t\0]*/m', '', $text);
+        return str_replace("\0", '', $text);
+    }
+
+    /**
+     * The categories given, by their DB key, without duplicates.
+     *
+     * @param string[] $names
+     * @return array<string,Title>
+     */
+    private function categories(array $names): array
+    {
+        $categories = [];
+        foreach ($names as $name) {
+            $category = $this->category($name);
+            $categories[$category->getDBkey()] = $category;
+        }
+        return $categories;
+    }
+
+    /**
+     * The DB keys of the categories that the wikitext puts the page in, through links and
+     * templates, as MediaWiki would save them.
+     *
+     * @return array<string,true>
+     */
+    private function categoriesOf(Title $title, string $text): array
+    {
+        $output = $this->services()->getContentRenderer()->getParserOutput(
+            new WikitextContent($text),
+            $title,
+            null,
+            null,
+            ['generate-html' => false]
+        );
+        return array_fill_keys($output->getCategoryNames(), true);
+    }
+
+    /**
+     * Saves the page's new text, if a category changed, and names each one.
+     *
+     * @param array<string,Title> $changed
+     * @param array<string,string|bool> $assocArgs
+     */
+    private function saveCategories(
+        Title $title,
+        string $text,
+        int $latest,
+        array $changed,
+        array $assocArgs,
+        string $done
+    ): void {
+
+        if (!$changed) {
+            return;
+        }
+        // After all checks: the performer can be a system user that gets created.
+        $performer = $this->performer();
+        $summary = (string) ($assocArgs['summary'] ?? '');
+        $content = new WikitextContent($text);
+        $revision = $this->saveContent($title, $content, $performer, $summary, EDIT_UPDATE, $latest);
+        $name = $title->getPrefixedText();
+        $to = $done === 'Added' ? 'to' : 'from';
+        foreach ($changed as $category) {
+            Runner::success("$done page '$name' $to category '{$category->getText()}'"
+                . " (revision {$revision?->getId()}).");
         }
     }
 
