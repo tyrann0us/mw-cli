@@ -129,15 +129,14 @@ final class Release
     }
 
     /**
-     * Unpacks the release into $dir, or next to its tarball, and returns the folder. Each time
-     * anew, so the files always come from the tarball whose signature was just checked. Files
-     * already in $dir are replaced.
+     * Unpacks the release next to its tarball and returns the folder. Each time anew, so the
+     * files always come from the tarball whose signature was just checked.
      */
-    public function extract(?string $dir = null): string
+    public function extract(): string
     {
-        // By default a folder of its own for each run, which another update of the same release
-        // can't change.
-        $dir ??= substr($this->tarball, 0, -strlen('.tar.gz')) . '-' . bin2hex(random_bytes(4));
+        // A folder of its own for each run, which another update of the same release can't
+        // change.
+        $dir = substr($this->tarball, 0, -strlen('.tar.gz')) . '-' . bin2hex(random_bytes(4));
         foreach ($this->entries($dir) as $unused) {
             // Unpacking happens while reading.
         }
