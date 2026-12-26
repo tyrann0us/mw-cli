@@ -482,6 +482,50 @@ Feature: Read, edit and manage pages
           [actor_name] => Admin
       """
 
+  Scenario: List pages that the search engine finds
+    When I run "echo 'Ripe mangoes are sweet.' | mw page create Fruit_notes && echo 'Mangoes need warm weather.' | mw page create Help:Climate"
+    And I run "echo 'Nothing here.' | mw page create Mangoes && echo 'Apples only.' | mw page create Orchard"
+    And I run "mw page list --search=mangoes --field=title"
+    Then STDOUT should be:
+      """
+      Fruit notes
+      Mangoes
+      Help:Climate
+      """
+    When I run "mw page list --search=mangoes --namespace=Help --field=title"
+    Then STDOUT should be:
+      """
+      Help:Climate
+      """
+    When I run "mw page list --search=mangoes --prefix=F --orderby=id --order=desc --field=title"
+    Then STDOUT should be:
+      """
+      Fruit notes
+      """
+    When I run "mw page list --search=pineapple --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
+    When I try "mw page list --search=' '"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --search needs a query.
+      """
+    When I try "mw page list --search=mangoes --namespace=Special"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The search engine can't search namespace -1.
+      """
+    When I try "MW_CLI_TEST_SEARCH_TYPE=SearchEngineDummy mw page list --search=mangoes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: This wiki's search engine can't search for 'mangoes'.
+      """
+
   Scenario: Pages are listed by the user who created them
     When I run "mw user create Spammer"
     And I run "echo a | mw --user=Spammer page create 'Spam one' && echo b | mw --user=Spammer page create Help:Spam"
