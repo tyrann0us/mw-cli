@@ -433,7 +433,7 @@ Feature: Export and import MediaWiki XML dumps
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: '/tmp/wikitext/in/MediaWiki:Mw-cli-test.json.wiki' isn't valid for page 'MediaWiki:Mw-cli-test.json': 
+      Error: '/tmp/wikitext/in/MediaWiki:Mw-cli-test.json.wiki' isn't valid for page 'MediaWiki:Mw-cli-test.json':
       """
     When I try "mw page get Foo_bar"
     Then the return code should be 1
