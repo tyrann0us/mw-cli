@@ -113,7 +113,7 @@ final class ExtensionInstaller
         } finally {
             Package::removeDir($staging);
         }
-        $activate && $this->activate($all);
+        $activate && $this->reportActivated($all);
         $count = count($manifests);
         Runner::success("Installed $count of $count {$this->kind()}s.");
         $this->warnAboutRest($manifests, $live);
@@ -121,6 +121,216 @@ final class ExtensionInstaller
             Package::removeDir($old);
             is_dir($old) && Runner::warning("Can't remove all of '$old'.");
         }
+    }
+
+    /**
+     * Loads installed ones in $settings, after the checks an install with $activate does: what
+     * they require, what the active ones require, and the Composer dependencies they load. With
+     * $all, every installed one that isn't active.
+     *
+     * @param list<string> $names Directory names.
+     */
+    public function activateInstalled(array $names, bool $all, string $settings): void
+    {
+        is_writable($settings) || Runner::error("Can't write '$settings'.");
+        $names = $all ? $this->installedNames(false) : $names;
+        $this->isDone($all, $names, "All {$this->kind()}s are active already.")
+            || $this->activateNames($names, $settings);
+    }
+
+    /**
+     * Whether --all found nothing to change, which it reports.
+     *
+     * @param list<string> $names
+     */
+    private function isDone(bool $all, array $names, string $message): bool
+    {
+        $done = $all && $names === [];
+        $done && Runner::success($message);
+        return $done;
+    }
+
+    /**
+     * @param list<string> $names Directory names.
+     */
+    private function activateNames(array $names, string $settings): void
+    {
+        $manifests = $this->installed($names);
+        foreach ($manifests as $name => $manifest) {
+            $this->checkNotCopy((string) $name, $manifest);
+        }
+        $new = array_filter(
+            $manifests,
+            fn (array $manifest, string $name): bool => !$this->isLoaded($name, $manifest),
+            ARRAY_FILTER_USE_BOTH
+        );
+        $registered = [];
+        foreach ($new as $name => $manifest) {
+            self::checkCore($name, $manifest);
+            // Two directories of the same extension, such as a backup copy, would make
+            // MediaWiki fail on every request for loading it twice.
+            $other = $registered[self::registeredName($name, $manifest)] ?? null;
+            $other === null || Runner::error(
+                ucfirst($this->kind()) . "s '$other' and '$name' are the same, "
+                . "'" . self::registeredName($name, $manifest) . "'. Activate one of them."
+            );
+            $registered[self::registeredName($name, $manifest)] = $name;
+        }
+        $this->checkLive($new, [], '');
+        $update = $this->settingsUpdate($new, $settings);
+        $update === null || Config::write($settings, ...$update);
+        $this->reportActivated($manifests);
+        $this->warnAboutRest($new, $new);
+    }
+
+    /**
+     * Removes the wfLoadExtension() or wfLoadSkin() lines of active ones from $settings. Fails
+     * before any change if another active one requires one of them, if one is the skin of
+     * $defaultSkin, or if one is loaded some other way, which mw can't change. With $all, every
+     * active one in the directory.
+     *
+     * @param list<string> $names Directory names.
+     */
+    public function deactivate(array $names, bool $all, string $settings, ?string $defaultSkin): void
+    {
+        is_writable($settings) || Runner::error("Can't write '$settings'.");
+        $names = $all ? $this->installedNames(true) : $names;
+        $this->isDone($all, $names, "No {$this->kind()} is active.")
+            || $this->deactivateNames($names, $settings, $defaultSkin);
+    }
+
+    /**
+     * @param list<string> $names Directory names.
+     */
+    private function deactivateNames(array $names, string $settings, ?string $defaultSkin): void
+    {
+        $manifests = $this->installed($names);
+        $kind = $this->kind();
+        $active = [];
+        foreach ($manifests as $name => $manifest) {
+            $loaded = $this->isLoadedFrom($name);
+            $loaded || Runner::warning(ucfirst($kind) . " '$name' isn't active.");
+            $loaded && $active[$name] = $manifest;
+        }
+        $this->checkUnneeded($active, $defaultSkin);
+        $load = $this->skins ? 'wfLoadSkin' : 'wfLoadExtension';
+        $names = array_keys($active);
+        [$contents, $updated, $elsewhere] = Config::withoutLoads($settings, $load, $names);
+        foreach ($elsewhere as $name) {
+            Runner::error(
+                "mw can't change what loads $kind '$name': it isn't a $load( '$name' ); statement "
+                . "of its own in '$settings', outside any block. Remove it where it is loaded."
+            );
+        }
+        $active === [] || Config::write($settings, $contents, $updated);
+        foreach (array_keys($active) as $name) {
+            Runner::success("Deactivated $kind '$name'.");
+        }
+    }
+
+    /**
+     * Fails if another directory with the same name in its manifest is loaded: activating this
+     * one would load it twice.
+     *
+     * @param array<string,mixed> $manifest
+     */
+    private function checkNotCopy(string $name, array $manifest): void
+    {
+        $registered = self::registeredName($name, $manifest);
+        $path = (string) ($this->registry->getAllThings()[$registered]['path'] ?? '');
+        $copy = !$this->isLoadedFrom($name) && $this->isLoaded($name, $manifest);
+        $copy && Runner::error(
+            ucfirst($this->kind()) . " '$name' is '$registered', which is active from '"
+            . dirname($path) . "'. Deactivate that one first."
+        );
+    }
+
+    /**
+     * Fails if an active one that stays requires one of $active, or if one of $active registers
+     * $defaultSkin.
+     *
+     * @param array<string,array<string,mixed>> $active By name.
+     */
+    private function checkUnneeded(array $active, ?string $defaultSkin): void
+    {
+        $registered = [];
+        foreach ($active as $name => $manifest) {
+            $registered[self::registeredName($name, $manifest)] = $name;
+            // MediaWiki reads skin names in lower case.
+            $skins = array_keys((array) ($manifest['ValidSkinNames'] ?? []));
+            $skins = array_map('strtolower', $skins);
+            in_array(strtolower((string) $defaultSkin), $skins, true) && Runner::error(
+                "Skin '$name' registers the default skin '$defaultSkin'. "
+                . 'Change $wgDefaultSkin first.'
+            );
+        }
+        foreach (array_diff_key($this->registry->getAllThings(), $registered) as $other => $info) {
+            $json = json_decode((string) @file_get_contents((string) ($info['path'] ?? '')), true);
+            $requires = is_array($json['requires'] ?? null) ? $json['requires'] : [];
+            $needs = [
+                ...array_keys((array) ($requires['extensions'] ?? [])),
+                ...array_keys((array) ($requires['skins'] ?? [])),
+            ];
+            foreach (array_intersect($needs, array_keys($registered)) as $needed) {
+                Runner::error("'$other' requires '$needed'. Deactivate it first.");
+            }
+        }
+    }
+
+    /**
+     * The manifests of installed ones by directory name, or fails for one that isn't installed.
+     *
+     * @param list<string> $names
+     * @return array<string,array<string,mixed>>
+     */
+    private function installed(array $names): array
+    {
+        $manifests = [];
+        foreach (array_unique($names) as $name) {
+            $dir = "$this->directory/$name";
+            $valid = self::isDirectoryName($name) && is_dir($dir);
+            $valid || Runner::error(
+                ucfirst($this->kind()) . " '$name' isn't installed in '$this->directory'."
+            );
+            $manifests[$name] = $this->manifest($dir, $name);
+        }
+        return $manifests;
+    }
+
+    /**
+     * Whether mw activates a directory by this name. Only digits would become an int array key.
+     */
+    private static function isDirectoryName(string $name): bool
+    {
+        return preg_match('/^[A-Za-z0-9][\w.-]*$/D', $name) === 1 && !ctype_digit($name);
+    }
+
+    /**
+     * The installed ones that are, or aren't, active, by directory name.
+     *
+     * @return list<string>
+     */
+    private function installedNames(bool $active): array
+    {
+        $file = $this->skins ? 'skin.json' : 'extension.json';
+        $names = [];
+        foreach (glob("$this->directory/*/$file") ?: [] as $path) {
+            $name = basename(dirname($path));
+            if (!self::isDirectoryName($name)) {
+                $dir = dirname($path);
+                Runner::warning("Skipped '$dir': mw can't load a directory named so.");
+                continue;
+            }
+            // A broken manifest is skipped, as `mw extension list` skips it.
+            $manifest = json_decode((string) @file_get_contents($path), true);
+            if (!is_array($manifest)) {
+                Runner::warning("Skipped '$path': it isn't valid JSON.");
+                continue;
+            }
+            $loaded = $active ? $this->isLoadedFrom($name) : $this->isLoaded($name, $manifest);
+            $loaded === $active && $names[] = $name;
+        }
+        return $names;
     }
 
     /**
@@ -323,7 +533,7 @@ final class ExtensionInstaller
      *
      * @param array<string,array<string,mixed>> $manifests By name.
      */
-    private function activate(array $manifests): void
+    private function reportActivated(array $manifests): void
     {
         $kind = $this->kind();
         foreach ($manifests as $name => $manifest) {
@@ -346,6 +556,16 @@ final class ExtensionInstaller
         $paths = array_column($this->registry->getAllThings(), 'path');
         return $this->registry->isLoaded(self::registeredName($name, $manifest))
             || in_array($file, $paths, true);
+    }
+
+    /**
+     * Whether MediaWiki loaded it from this directory. A copy of an active one, such as a
+     * backup, has the same name in its manifest but isn't loaded.
+     */
+    private function isLoadedFrom(string $name): bool
+    {
+        $file = "$this->directory/$name/" . ($this->skins ? 'skin.json' : 'extension.json');
+        return in_array($file, array_column($this->registry->getAllThings(), 'path'), true);
     }
 
     /**

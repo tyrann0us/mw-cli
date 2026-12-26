@@ -11,12 +11,74 @@ use MwCli\ExtensionInstaller;
 use MwCli\Extensions;
 use MwCli\ExtensionStatus;
 use MwCli\Formatter;
+use MwCli\Runner;
 
 /**
  * Installs and lists extensions.
  */
 class Extension extends Command
 {
+    /**
+     * Activates installed extensions: loads them with wfLoadExtension() in LocalSettings.php.
+     *
+     * Checks what they require, and what the active extensions require, as `mw extension install
+     * --activate` does. Warns about extensions that are active already, and about those that may
+     * need `mw core update-db`.
+     *
+     * ## OPTIONS
+     *
+     * [<extension>...]
+     * : Extension names, as their directories are named.
+     *
+     * [--all]
+     * : Activate every installed extension that isn't active.
+     *
+     * ## EXAMPLES
+     *
+     *     mw extension activate Cargo
+     *     mw extension activate --all
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function activate(array $args, array $assocArgs): void
+    {
+        $all = !empty($assocArgs['all']);
+        $args === [] && !$all && Runner::error('Name an extension, or use --all.');
+        $this->installer()->activateInstalled(array_values($args), $all, MW_CONFIG_FILE);
+    }
+
+    /**
+     * Deactivates extensions: removes their wfLoadExtension() lines from LocalSettings.php.
+     *
+     * Fails if an active extension or skin requires one of them, or if LocalSettings.php loads
+     * one some other way, which mw can't change, or names it anywhere else. Files that
+     * LocalSettings.php includes aren't read. Their files and database
+     * tables stay.
+     *
+     * ## OPTIONS
+     *
+     * [<extension>...]
+     * : Extension names, as their directories are named.
+     *
+     * [--all]
+     * : Deactivate every active extension.
+     *
+     * ## EXAMPLES
+     *
+     *     mw extension deactivate Cargo
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function deactivate(array $args, array $assocArgs): void
+    {
+        $all = !empty($assocArgs['all']);
+        $args === [] && !$all && Runner::error('Name an extension, or use --all.');
+        $default = null;
+        $this->installer()->deactivate(array_values($args), $all, MW_CONFIG_FILE, $default);
+    }
+
     /**
      * Installs extensions from mediawiki.org, an archive, a git repository or a directory.
      *
@@ -59,13 +121,7 @@ class Extension extends Command
      */
     public function install(array $args, array $assocArgs): void
     {
-        $config = $this->services()->getMainConfig();
-        $directory = (string) $config->get(MainConfigNames::ExtensionDirectory);
-        $installer = ExtensionInstaller::extensions(
-            new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true),
-            $this->services()->getExtensionRegistry(),
-            $directory
-        );
+        $installer = $this->installer();
         $branch = isset($assocArgs['branch']) ? (string) $assocArgs['branch'] : null;
         $activate = !empty($assocArgs['activate']);
         $force = !empty($assocArgs['force']);
@@ -116,5 +172,15 @@ class Extension extends Command
         $rows = Extensions::extensions($registry, (string) $directory)->rows($status);
         // A wiki has a few dozen extensions at most, so they are cut here.
         Formatter::items(array_slice($rows, 0, $limit), $assocArgs, ['name', 'status', 'version']);
+    }
+
+    private function installer(): ExtensionInstaller
+    {
+        $directory = (string) $this->services()->getMainConfig()->get(MainConfigNames::ExtensionDirectory);
+        return ExtensionInstaller::extensions(
+            new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true),
+            $this->services()->getExtensionRegistry(),
+            $directory
+        );
     }
 }

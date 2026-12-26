@@ -223,6 +223,190 @@ class Config extends Command
         return [$contents, $updated];
     }
 
+    /**
+     * The contents of a LocalSettings.php file, the contents without the top-level statements
+     * `$function( '<name>' );` for $names, and the names that have none, or that the file
+     * mentions anywhere else, such as in a block or in wfLoadExtensions(). A statement on a
+     * line of its own goes with its line.
+     *
+     * @param list<string> $names
+     * @return array{0:string,1:string,2:list<string>}
+     */
+    public static function withoutLoads(string $file, string $function, array $names): array
+    {
+        $contents = self::read($file);
+        $tokens = token_get_all($contents);
+        $depths = self::tokenDepths($tokens);
+        $offsets = self::offsets($tokens);
+        $mentions = self::mentions($tokens, $names);
+        $ranges = [];
+        // The calls that can go: a name with another call, such as one in an if block, would
+        // stay loaded.
+        $removable = [];
+        foreach ($tokens as $i => $token) {
+            $call = is_array($token) && $token[0] === T_STRING
+                && strcasecmp($token[1], $function) === 0;
+            [$end, $name] = $call ? self::loadCall($tokens, $i, $names) : [null, null];
+            if ($end === null) {
+                continue;
+            }
+            $topLevel = $depths[$i] === 0
+                && self::isBoundaryToken(self::nonTrivia($tokens, $i - 1, -1));
+            $topLevel && $removable[$name] = ($removable[$name] ?? 0) + 1;
+            $topLevel && $ranges[] = self::lineRange($contents, $offsets[$i], $offsets[$end + 1]);
+        }
+        // A load whose name is built at runtime could load any of them.
+        $dynamic = self::hasDynamicLoad($tokens);
+        $elsewhere = array_filter(
+            $names,
+            static fn (string $name): bool => $dynamic || ($removable[$name] ?? 0) === 0
+                || ($mentions[$name] ?? 0) > $removable[$name]
+        );
+        $updated = $contents;
+        foreach (array_reverse($ranges) as [$start, $length]) {
+            $updated = substr_replace($updated, '', $start, $length);
+        }
+        $ranges === [] || $elsewhere !== [] || self::checkSyntax($updated);
+        return [$contents, $updated, array_values($elsewhere)];
+    }
+
+    /**
+     * Whether a wfLoadExtension(s)() or wfLoadSkin(s)() call takes a variable, a constant or a
+     * function call instead of plain strings, or one of them is used as a callback, or
+     * ExtensionRegistry's queue() is called: any of these can load a name built at runtime.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function hasDynamicLoad(array $tokens): bool
+    {
+        $load = '/^\\\\?wfLoad(Extension|Skin)s?$/i';
+        foreach ($tokens as $i => $token) {
+            $text = is_array($token) ? $token[1] : $token;
+            $type = is_array($token) ? $token[0] : null;
+            $isLoad = in_array($type, [T_STRING, T_NAME_FULLY_QUALIFIED], true)
+                && preg_match($load, $text) === 1;
+            // The function as a callback, such as array_map( 'wfLoadExtension', $list ), or
+            // ExtensionRegistry's queue() called directly.
+            $callback = $type === T_CONSTANT_ENCAPSED_STRING
+                && preg_match($load, substr($text, 1, -1)) === 1;
+            $before = self::nonTrivia($tokens, $i - 1, -1);
+            $arrow = is_array($before)
+                && in_array($before[0], [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR], true);
+            $queue = $arrow && $type === T_STRING && strcasecmp($text, 'queue') === 0;
+            if ($callback || $queue || $isLoad && self::hasNameInArguments($tokens, $i + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the arguments of the call whose `(` follows $index hold a variable, a constant or
+     * a call.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function hasNameInArguments(array $tokens, int $index): bool
+    {
+        $depth = 0;
+        $names = [T_VARIABLE, T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED];
+        $found = false;
+        $open = true;
+        for ($i = $index; isset($tokens[$i]) && $open && !$found; $i++) {
+            $token = $tokens[$i];
+            $depth += $token === '(' ? 1 : ($token === ')' ? -1 : 0);
+            $found = is_array($token) && in_array($token[0], $names, true);
+            // The call ends at its closing parenthesis.
+            $open = $depth > 0 || self::isTrivia($token);
+        }
+        return $found;
+    }
+
+    /**
+     * The byte offset of each token, and of the end.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @return array<int,int>
+     */
+    private static function offsets(array $tokens): array
+    {
+        $offsets = [];
+        $offset = 0;
+        foreach ($tokens as $i => $token) {
+            $offsets[$i] = $offset;
+            $offset += strlen(is_array($token) ? $token[1] : $token);
+        }
+        $offsets[count($tokens)] = $offset;
+        return $offsets;
+    }
+
+    /**
+     * How often each of $names is quoted in the file. Every mention counts, so
+     * wfLoadExtensions( [ 'Foo' ] ) and the like block a name too.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @param list<string> $names
+     * @return array<string,int>
+     */
+    private static function mentions(array $tokens, array $names): array
+    {
+        $mentions = [];
+        foreach ($tokens as $token) {
+            $quoted = is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING
+                ? substr($token[1], 1, -1)
+                : null;
+            in_array($quoted, $names, true) && $mentions[$quoted] = ($mentions[$quoted] ?? 0) + 1;
+        }
+        return $mentions;
+    }
+
+    /**
+     * The index of the `;` of `( '<name>' );` after the function at $index, with one of
+     * $names, or nulls.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @param list<string> $names
+     * @return array{0:int|null,1:string|null}
+     */
+    private static function loadCall(array $tokens, int $index, array $names): array
+    {
+        $name = null;
+        foreach (['(', 'name', ')', ';'] as $expected) {
+            do {
+                $index++;
+            } while (isset($tokens[$index]) && self::isTrivia($tokens[$index]));
+            $token = $tokens[$index] ?? null;
+            $string = is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING
+                ? substr($token[1], 1, -1)
+                : null;
+            $expected === 'name' && $name = $string;
+            $matches = $expected === 'name'
+                ? in_array($string, $names, true)
+                : $token === $expected;
+            if (!$matches) {
+                return [null, null];
+            }
+        }
+        return [$index, $name];
+    }
+
+    /**
+     * The start and length to remove for the code from $start to $end: its whole line if
+     * nothing else is on it.
+     *
+     * @return array{0:int,1:int}
+     */
+    private static function lineRange(string $contents, int $start, int $end): array
+    {
+        $before = strrpos(substr($contents, 0, $start), "\n");
+        $lineStart = $before === false ? 0 : $before + 1;
+        $newline = strpos($contents, "\n", $end);
+        $lineEnd = $newline === false ? strlen($contents) : $newline + 1;
+        $alone = trim(substr($contents, $lineStart, $start - $lineStart)) === ''
+            && trim(substr($contents, $end, $lineEnd - $end)) === '';
+        return $alone ? [$lineStart, $lineEnd - $lineStart] : [$start, $end - $start];
+    }
+
     private static function read(string $file): string
     {
         if (!str_ends_with(strtolower($file), '.php')) {

@@ -11,12 +11,75 @@ use MwCli\ExtensionInstaller;
 use MwCli\Extensions;
 use MwCli\ExtensionStatus;
 use MwCli\Formatter;
+use MwCli\Runner;
 
 /**
  * Installs and lists skins.
  */
 class Skin extends Command
 {
+    /**
+     * Activates installed skins: loads them with wfLoadSkin() in LocalSettings.php.
+     *
+     * Checks what they require, and what the active skins require, as `mw skin install
+     * --activate` does. Warns about skins that are active already, and about those that may
+     * need `mw core update-db`.
+     *
+     * ## OPTIONS
+     *
+     * [<skin>...]
+     * : Skin names, as their directories are named.
+     *
+     * [--all]
+     * : Activate every installed skin that isn't active.
+     *
+     * ## EXAMPLES
+     *
+     *     mw skin activate Timeless
+     *     mw skin activate --all
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function activate(array $args, array $assocArgs): void
+    {
+        $all = !empty($assocArgs['all']);
+        $args === [] && !$all && Runner::error('Name a skin, or use --all.');
+        $this->installer()->activateInstalled(array_values($args), $all, MW_CONFIG_FILE);
+    }
+
+    /**
+     * Deactivates skins: removes their wfLoadSkin() lines from LocalSettings.php.
+     *
+     * Fails if an active extension or skin requires one of them, or if LocalSettings.php loads
+     * one some other way, which mw can't change, or names it anywhere else. Files that
+     * LocalSettings.php includes aren't read. The skin of $wgDefaultSkin
+     * can't be deactivated; `mw config set DefaultSkin` changes it first. Their files and database
+     * tables stay.
+     *
+     * ## OPTIONS
+     *
+     * [<skin>...]
+     * : Skin names, as their directories are named.
+     *
+     * [--all]
+     * : Deactivate every active skin.
+     *
+     * ## EXAMPLES
+     *
+     *     mw skin deactivate Timeless
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function deactivate(array $args, array $assocArgs): void
+    {
+        $all = !empty($assocArgs['all']);
+        $args === [] && !$all && Runner::error('Name a skin, or use --all.');
+        $default = (string) $this->services()->getMainConfig()->get(MainConfigNames::DefaultSkin);
+        $this->installer()->deactivate(array_values($args), $all, MW_CONFIG_FILE, $default);
+    }
+
     /**
      * Installs skins from mediawiki.org, an archive, a git repository or a directory.
      *
@@ -57,13 +120,7 @@ class Skin extends Command
      */
     public function install(array $args, array $assocArgs): void
     {
-        $config = $this->services()->getMainConfig();
-        $directory = (string) $config->get(MainConfigNames::StyleDirectory);
-        $installer = ExtensionInstaller::skins(
-            new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true),
-            $this->services()->getExtensionRegistry(),
-            $directory
-        );
+        $installer = $this->installer();
         $branch = isset($assocArgs['branch']) ? (string) $assocArgs['branch'] : null;
         $activate = !empty($assocArgs['activate']);
         $force = !empty($assocArgs['force']);
@@ -140,5 +197,15 @@ class Skin extends Command
         $json = json_decode((string) @file_get_contents($file), true);
         $names = is_array($json) ? $json['ValidSkinNames'] ?? null : null;
         return array_map('strval', array_keys(is_array($names) ? $names : []));
+    }
+
+    private function installer(): ExtensionInstaller
+    {
+        $directory = (string) $this->services()->getMainConfig()->get(MainConfigNames::StyleDirectory);
+        return ExtensionInstaller::skins(
+            new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true),
+            $this->services()->getExtensionRegistry(),
+            $directory
+        );
     }
 }
