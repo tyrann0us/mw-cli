@@ -23,6 +23,7 @@ The [command reference](https://tyrann0us.github.io/mw-cli/commands.html) lists 
 * The CirrusSearch extension, only for `mw search index`.
 * The OATHAuth extension, only for `mw user 2fa`.
 * Semantic MediaWiki 7 or later, only for `mw ask` and `mw smw`.
+* The Translate extension, only for `mw translate`.
 * The UserMerge extension, only for `mw user delete --reassign`.
 
 ## Installation

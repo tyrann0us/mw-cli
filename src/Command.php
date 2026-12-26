@@ -195,19 +195,25 @@ abstract class Command
      */
     protected function newContent(string $model, string $file): Content
     {
+        return $this->services()->getContentHandlerFactory()
+            ->getContentHandler($model)
+            ->unserializeContent(self::readText($file, 'The text'));
+    }
+
+    /**
+     * The text of a file or, for -, of stdin. $what names it in the error for a terminal, where
+     * reading would wait for typed input.
+     */
+    protected static function readText(string $file, string $what): string
+    {
         if ($file === '-' && stream_isatty(STDIN)) {
-            Runner::error('The text is read from stdin. Pipe it in, or name a file.');
+            Runner::error("$what is read from stdin. Pipe it in, or name a file.");
         }
         $text = $file === '-'
             ? stream_get_contents(STDIN)
-            // Reading a directory gives '' on Linux, which would blank the page.
+            // Reading a directory gives '' on Linux, which would blank a page.
             : (is_dir($file) ? false : @file_get_contents($file));
-        if ($text === false) {
-            Runner::error("Can't read '$file'.");
-        }
-        return $this->services()->getContentHandlerFactory()
-            ->getContentHandler($model)
-            ->unserializeContent($text);
+        return $text === false ? Runner::error("Can't read '$file'.") : $text;
     }
 
     /**

@@ -44,8 +44,9 @@ RUN if grep -q "MW_VERSION', '1.47.1'" /var/www/html/includes/Defines.php; then 
 	fi
 
 # UserMerge for `mw user delete --reassign`, AbuseFilter for `mw abusefilter`, OATHAuth for
-# `mw user 2fa` and Cargo for `mw cargo`, in the branch that matches MediaWiki. Release images
-# bundle AbuseFilter and OATHAuth; the master build doesn't.
+# `mw user 2fa`, Cargo for `mw cargo` and Translate (which needs UniversalLanguageSelector) for
+# `mw translate`, in the branch that matches MediaWiki. Release images bundle AbuseFilter and
+# OATHAuth; the master build doesn't.
 ARG MW
 RUN branch=master; if [ -z "$MW_BRANCH" ]; then branch="REL$(echo "$MW" | tr . _)"; fi \
 	&& git clone --depth 1 -b "$branch" https://github.com/wikimedia/mediawiki-extensions-UserMerge.git \
@@ -55,7 +56,11 @@ RUN branch=master; if [ -z "$MW_BRANCH" ]; then branch="REL$(echo "$MW" | tr . _
 	&& ([ -d /var/www/html/extensions/OATHAuth ] || git clone --depth 1 -b "$branch" https://github.com/wikimedia/mediawiki-extensions-OATHAuth.git \
 		/var/www/html/extensions/OATHAuth) \
 	&& git clone --depth 1 -b "$branch" https://github.com/wikimedia/mediawiki-extensions-Cargo.git \
-		/var/www/html/extensions/Cargo
+		/var/www/html/extensions/Cargo \
+	&& git clone --depth 1 -b "$branch" https://github.com/wikimedia/mediawiki-extensions-Translate.git \
+		/var/www/html/extensions/Translate \
+	&& git clone --depth 1 -b "$branch" https://github.com/wikimedia/mediawiki-extensions-UniversalLanguageSelector.git \
+		/var/www/html/extensions/UniversalLanguageSelector
 
 # AbuseFilter needs wikimedia/equivset and OATHAuth's requirements come from the cloned branch via
 # composer.local.json. Release images ship them in vendor/, but a composer update for Semantic

@@ -17,3 +17,4 @@ parameters:
     - tests/phpstan/semver.stub
     - tests/phpstan/cargo.stub
     - tests/phpstan/oathauth.stub
+    - tests/phpstan/translate.stub
