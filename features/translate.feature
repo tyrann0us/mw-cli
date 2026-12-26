@@ -37,7 +37,7 @@ Feature: Export and import translations of the Translate extension
       #, fuzzy
       msgctxt "search"
       msgid "Search"
-      msgstr "Suche"
+      msgstr "Finden"
 
       #, fuzzy
       msgctxt "tagline"
@@ -116,7 +116,7 @@ Feature: Export and import translations of the Translate extension
     When I run "mw page get MediaWiki:Search/de"
     Then STDOUT should be:
       """
-      !!FUZZY!!Suche
+      !!FUZZY!!Finden
       """
     When I run "mw log list --fields=title,user,comment --format=csv --limit=3"
     Then STDOUT should contain:
@@ -138,7 +138,7 @@ Feature: Export and import translations of the Translate extension
       #, fuzzy
       msgctxt "search"
       msgid "Search"
-      msgstr "Suche"
+      msgstr "Finden"
       """
 
   Scenario: Wrong groups, languages and files are refused
