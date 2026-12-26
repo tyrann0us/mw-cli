@@ -106,9 +106,9 @@ class Core extends Command
      * Without --version, it takes the newest release; with a branch such as 1.43, the newest
      * release of that branch. Both come from mediawiki.org's list of supported releases. The
      * tarball comes from releases.wikimedia.org into ~/.mw/cache/, which keeps as many as `keep`
-     * in the config files says, and its signature is checked with gpgv. Without --path on the
-     * command line, it unpacks into the current directory; the path in the config files, which
-     * names a wiki, doesn't count. It needs no wiki; MediaWiki's installer sets one up.
+     * in the config files says, and gpgv checks its signature. Without --path on the command
+     * line, it unpacks into the current directory, because the path in the config files names a
+     * wiki. It needs no wiki; `mw core install` sets one up afterwards.
      *
      * ## OPTIONS
      *
@@ -131,9 +131,7 @@ class Core extends Command
     public function download(array $args, array $assocArgs): void
     {
         $dir = $this->cli->targetPath();
-        if (file_exists($dir) && !is_dir($dir)) {
-            Runner::error("'$dir' isn't a directory.");
-        }
+        file_exists($dir) && !is_dir($dir) && Runner::error("'$dir' isn't a directory.");
         // A wiki there is updated with `mw core update`, which keeps a backup. This also guards
         // against a --path that an SSH alias passes on, which names the remote wiki.
         is_file("$dir/LocalSettings.php") && Runner::error(

@@ -8,7 +8,6 @@ use MediaWiki\Config\Config;
 use MediaWiki\MainConfigNames;
 use PDO;
 use PDOException;
-use stdClass;
 use Wikimedia\IPUtils;
 use Wikimedia\Rdbms\IMaintainableDatabase;
 
@@ -18,8 +17,8 @@ use Wikimedia\Rdbms\IMaintainableDatabase;
  *
  * MySQL and MariaDB use their own clients, mysqldump and mysql, with the password in the
  * environment, which other users can't read, never in argv. For SQLite no client can be counted
- * on, so the dump is written and read here: one statement per line, and text with a line break
- * as CAST(X'…' AS TEXT), so a line that ends with ; ends a statement.
+ * on, so the dump is written and read here: one statement per line, so a line that ends with ;
+ * ends a statement, and each value in its own storage class (see literal()).
  */
 final class DatabaseDump
 {
@@ -299,12 +298,10 @@ final class DatabaseDump
             }
             // The AUTOINCREMENT counter, which would otherwise restart after the highest ID left,
             // so new rows would take the IDs of deleted ones, such as those in the archive.
-            foreach ($this->sequence($table) as $row) {
-                /** @var stdClass $row */
-                $name = $this->db->addQuotes($table);
-                $write("DELETE FROM sqlite_sequence WHERE name = $name;");
-                $write("INSERT INTO sqlite_sequence VALUES ($name, " . (int) $row->seq . ');');
-            }
+            $seq = $this->sequence($table);
+            $name = $this->db->addQuotes($table);
+            $seq === null || $write("DELETE FROM sqlite_sequence WHERE name = $name;");
+            $seq === null || $write("INSERT INTO sqlite_sequence VALUES ($name, $seq);");
         }
         // The last line, which import() looks for, as mysqldump writes one.
         $write(self::COMPLETE);
@@ -358,13 +355,24 @@ final class DatabaseDump
     /**
      * The table's AUTOINCREMENT counter, if it has one.
      *
-     * @return iterable<mixed>
      */
-    private function sequence(string $table): iterable
+    private function sequence(string $table): ?int
     {
         $exists = $this->schema('table', 'sqlite_sequence') !== '';
         $sql = 'SELECT seq FROM sqlite_sequence WHERE name = ' . $this->db->addQuotes($table);
-        return $exists ? $this->rows($sql) : [];
+        $seq = $exists ? ($this->column($sql)[0] ?? null) : null;
+        return $seq === null ? null : (int) $seq;
+    }
+
+    /**
+     * The values of one column of a query's rows.
+     *
+     * @return list<mixed>
+     */
+    private function column(string $sql, int $index = 0): array
+    {
+        $result = $this->pdo()->query($sql) ?: null;
+        return array_values($result?->fetchAll(PDO::FETCH_COLUMN, $index) ?? []);
     }
 
     private function isVirtual(string $table): bool
@@ -380,13 +388,11 @@ final class DatabaseDump
      */
     private function columns(string $table): array
     {
-        $columns = [];
         $sql = 'PRAGMA table_info(' . $this->db->addQuotes($table) . ')';
-        foreach ($this->rows($sql) as $row) {
-            /** @var stdClass $row */
-            $columns[] = '"' . str_replace('"', '""', (string) $row->name) . '"';
-        }
-        return $columns;
+        return array_map(
+            static fn (mixed $name): string => '"' . str_replace('"', '""', (string) $name) . '"',
+            $this->column($sql, 1)
+        );
     }
 
     /**
@@ -399,12 +405,7 @@ final class DatabaseDump
     {
         $sql = "SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
             . ' AND tbl_name = ' . $this->db->addQuotes($table) . ' ORDER BY name';
-        $indexes = [];
-        foreach ($this->rows($sql) as $row) {
-            /** @var stdClass $row */
-            $indexes[] = (string) $row->sql;
-        }
-        return $indexes;
+        return array_map('strval', $this->column($sql));
     }
 
     /**

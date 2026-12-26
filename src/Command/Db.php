@@ -53,12 +53,12 @@ class Db extends Command
     /**
      * Exports the wiki's database as an SQL dump.
      *
-     * Writes the tables with the wiki's table prefix: on MySQL and MariaDB with mysqldump, in one
-     * transaction, on SQLite as SQL statements that `mw db import` reads back. The dump drops and
-     * creates each table before it fills it. The tables of another wiki whose prefix starts with
-     * this wiki's prefix are included too. Without a file, it writes
-     * <database>-<date>-<random>.sql in the current directory; with -, to stdout. The file is
-     * readable for its owner only, as it holds password hashes.
+     * Writes the tables with the wiki's table prefix. MySQL and MariaDB use mysqldump in one
+     * transaction; on SQLite, mw writes the SQL statements itself, and `mw db import` reads them
+     * back. The dump drops and creates each table before it fills it. Tables of another wiki whose
+     * prefix starts with this wiki's prefix are included too. Without a file, the dump goes to
+     * <database>-<date>-<random>.sql in the current directory; with -, to stdout. Only its owner
+     * can read the file, because it holds password hashes.
      *
      * ## OPTIONS
      *
