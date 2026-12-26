@@ -354,3 +354,75 @@ Feature: Maintain the MediaWiki installation
       """
       Success: Downloaded MediaWiki 1.43.99 to '/tmp/mw-cli-download'.
       """
+
+  # The test wiki's files without its LocalSettings.php, hard-linked, stand in for a download.
+  Scenario: A downloaded MediaWiki is installed
+    When I run "cp -al /var/www/html /tmp/mw-cli-install && mv /tmp/mw-cli-install/LocalSettings.php /tmp/mw-cli-install-settings.php"
+    # A title that starts with - isn't an option, and --dbpath counts from the current directory.
+    And I run "cd /tmp && printf 'Install-Admin-Secret-7\n' | mw --path=/tmp/mw-cli-install core install --url=https://wiki.example.org/w/ --title='-Install Test' --admin-user=Boss --lang=de --skins=Vector --dbtype=sqlite --dbpath=mw-cli-install-data --dbname=wiki"
+    Then STDOUT should contain:
+      """
+      Success: Installed the wiki '-Install Test' at 'https://wiki.example.org/w/'.
+      """
+    When I run "grep -E '^(\$wgSitename|\$wgServer|\$wgScriptPath|\$wgLanguageCode|\$wgDBtype|\$wgSQLiteDataDir) |^wfLoadSkin' /tmp/mw-cli-install/LocalSettings.php"
+    Then STDOUT should be:
+      """
+      $wgSitename = "-Install Test";
+      $wgScriptPath = "/w";
+      $wgServer = "https://wiki.example.org";
+      $wgDBtype = "sqlite";
+      $wgSQLiteDataDir = "/tmp/mw-cli-install-data";
+      $wgLanguageCode = "de";
+      wfLoadSkin( 'Vector' );
+      """
+    When I run "mw --path=/tmp/mw-cli-install user get Boss --field=groups"
+    Then STDOUT should contain:
+      """
+      sysop
+      """
+    When I run "mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=T --admin-user=A"
+    Then STDOUT should be:
+      """
+      Success: The wiki in '/tmp/mw-cli-install' is installed already.
+      """
+
+  Scenario: An install that can't run is refused, and a failing installer is reported
+    When I run "cp -al /var/www/html /tmp/mw-cli-install && mv /tmp/mw-cli-install/LocalSettings.php /tmp/mw-cli-install-settings.php && mkdir /tmp/mw-cli-install-empty"
+    And I try "printf 'x\n' | mw --path=/tmp/mw-cli-install-empty core install --url=http://localhost --title=T --admin-user=A"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/mw-cli-install-empty' has no MediaWiki files. Run mw core download first.
+      """
+    When I try "printf 'x\n' | mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=' ' --admin-user=A"
+    Then STDERR should contain:
+      """
+      Error: --title needs a value.
+      """
+    When I try "printf 'x\n' | mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=T --admin-user=0"
+    Then STDERR should contain:
+      """
+      Error: --admin-user needs a value.
+      """
+    When I try "printf 'x\n' | mw --path=/tmp/mw-cli-install core install --url=wiki.example.org --title=T --admin-user=A"
+    Then STDERR should contain:
+      """
+      Error: Invalid URL 'wiki.example.org'.
+      """
+    When I try "printf '\n' | mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=T --admin-user=A"
+    Then STDERR should contain:
+      """
+      Error: The administrator's password is empty.
+      """
+    When I try "script -qec 'mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=T --admin-user=A' /dev/null"
+    Then STDOUT should contain:
+      """
+      Error: The passwords are read from stdin: the administrator's on the first line, the database user's on the second. Pipe them in.
+      """
+    When I try "printf 'Install-Admin-Secret-7\nDb-Secret\n' | mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=T --admin-user=A --dbhost=nonexistent.invalid --dbuser=wiki --dbprefix=mw_"
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      Cannot access the database
+      """
+    And I run "test ! -e /tmp/mw-cli-install/LocalSettings.php"
