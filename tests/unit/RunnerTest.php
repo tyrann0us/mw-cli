@@ -195,13 +195,16 @@ class RunnerTest extends TestCase
         $this->assertStringContainsString("SYNOPSIS\n\n  mw page category list <title>", $out);
         $this->assertStringContainsString("    \$ mw page category list Main_Page\n", $out);
         $this->assertStringContainsString(
-            "NAME\n\n  mw page category\n\nDESCRIPTION\n\n  Lists the categories of a page.\n\n"
+            "NAME\n\n  mw page category\n\n"
+                . "DESCRIPTION\n\n  Lists, adds and removes the categories of a page.\n\n"
                 . "SYNOPSIS\n\n  mw page category <command>\n\n"
-                . "SUBCOMMANDS\n\n  list  Lists the categories of a page.\n\nGLOBAL PARAMETERS",
+                . "SUBCOMMANDS\n\n  add     Adds a page to categories.\n"
+                . "  list    Lists the categories of a page.\n"
+                . "  remove  Removes a page from categories.\n\nGLOBAL PARAMETERS",
             $out
         );
         $this->assertMatchesRegularExpression(
-            '/^  category +Lists the categories of a page\.$/m',
+            '/^  category +Lists, adds and removes the categories of a page\.$/m',
             $out
         );
     }

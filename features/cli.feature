@@ -65,7 +65,7 @@ Feature: Run mw, get help and use global flags
     When I run "mw page category"
     Then STDOUT should contain:
       """
-      usage: mw page category list <title>
+         or: mw page category list <title>
       """
     When I run "mw help page category"
     Then STDOUT should contain:
@@ -76,18 +76,20 @@ Feature: Run mw, get help and use global flags
 
       SUBCOMMANDS
 
-        list  Lists the categories of a page.
+        add     Adds a page to categories.
+        list    Lists the categories of a page.
+        remove  Removes a page from categories.
       """
     When I run "mw page"
     Then STDOUT should contain:
       """
-      usage: mw page category list <title>
+         or: mw page category list <title>
       """
     # A group of subcommands is one entry.
     When I run "mw help page"
     Then STDOUT should contain:
       """
-        category  Lists the categories of a page.
+        category  Lists, adds and removes the categories of a page.
       """
     When I run "mw help site"
     Then STDOUT should contain:
