@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use MediaWiki\MainConfigNames;
 use MwCli\Command;
+use MwCli\DatabaseDump;
 use MwCli\Format;
 use MwCli\Formatter;
 use MwCli\Runner;
@@ -47,6 +49,137 @@ class Db extends Command
 
     /** The units of --size-format, as powers of 1024. */
     private const UNITS = ['b' => 0, 'kb' => 1, 'mb' => 2, 'gb' => 3, 'tb' => 4];
+
+    /**
+     * Exports the wiki's database as an SQL dump.
+     *
+     * Writes the tables with the wiki's table prefix: on MySQL and MariaDB with mysqldump, in one
+     * transaction, on SQLite as SQL statements that `mw db import` reads back. The dump drops and
+     * creates each table before it fills it. The tables of another wiki whose prefix starts with
+     * this wiki's prefix are included too. Without a file, it writes
+     * <database>-<date>-<random>.sql in the current directory; with -, to stdout. The file is
+     * readable for its owner only, as it holds password hashes.
+     *
+     * ## OPTIONS
+     *
+     * [<file>]
+     * : The file to write, or - for stdout.
+     *
+     * [--tables=<tables>]
+     * : Only these tables, comma-separated, with their prefix as `mw db tables` lists them.
+     *
+     * [--exclude-tables=<tables>]
+     * : Leave out these tables, comma-separated.
+     *
+     * [--porcelain]
+     * : Print only the file name.
+     *
+     * ## EXAMPLES
+     *
+     *     mw db export
+     *     mw db export backup.sql --exclude-tables=objectcache,l10n_cache
+     *     mw db export - | gzip > backup.sql.gz
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function export(array $args, array $assocArgs): void
+    {
+        $dump = $this->dump();
+        $known = $dump->tables();
+        $tables = isset($assocArgs['tables'])
+            ? self::tableList($assocArgs['tables'], $known)
+            : $known;
+        $excluded = self::tableList($assocArgs['exclude-tables'] ?? '', $known);
+        $tables = array_values(array_diff($tables, $excluded));
+        $tables !== [] || Runner::error('No tables to export.');
+        $name = (string) $this->services()->getMainConfig()->get(MainConfigNames::DBname);
+        $file = $args[0]
+            ?? sprintf('%s-%s-%s.sql', $name, date('Y-m-d'), bin2hex(random_bytes(4)));
+        $dump->export($tables, $file) || Runner::error("Can't export the database to '$file'.");
+        if ($file === '-') {
+            return;
+        }
+        empty($assocArgs['porcelain'])
+            ? Runner::success("Exported the database to '$file'.")
+            : Runner::line($file);
+    }
+
+    /**
+     * Imports an SQL dump into the wiki's database, after a confirmation.
+     *
+     * Runs the statements of a dump that `mw db export` wrote, which replace the tables it
+     * holds. A dump without its last line is refused. On SQLite it runs in one transaction, so a
+     * dump that fails halfway changes nothing; on MySQL and MariaDB the mysql client runs it, and
+     * tables before a failed statement stay replaced. A dump from stdin needs --yes, as stdin
+     * can't also answer the question. Import only dumps you trust: their statements run as they
+     * are, and the mysql client runs client commands in them too.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : The dump, or - for stdin.
+     *
+     * [--yes]
+     * : Don't ask for confirmation.
+     *
+     * ## EXAMPLES
+     *
+     *     mw db import backup.sql
+     *     gunzip -c backup.sql.gz | mw db import - --yes
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function import(array $args, array $assocArgs): void
+    {
+        $file = $args[0];
+        $stdin = $file === '-';
+        $stdin && stream_isatty(STDIN)
+            && Runner::error('The dump is read from stdin. Pipe it in, or name a file.');
+        $stdin && empty($assocArgs['yes']) && Runner::error('A dump from stdin needs --yes.');
+        $stdin || is_file($file) && is_readable($file) || Runner::error("Can't read '$file'.");
+        $dump = $this->dump();
+        $this->failIfReadOnly();
+        // A dump from stdin goes into a file readable for its owner only first, so an empty
+        // one, such as from a failed gunzip, is refused before it counts as imported.
+        $temp = (string) $this->services()->getMainConfig()->get(MainConfigNames::TmpDirectory);
+        $path = $stdin ? self::stdinFile($temp) : $file;
+        try {
+            filesize($path) > 0 || Runner::error("The dump '$file' is empty.");
+            DatabaseDump::isComplete($path)
+                || Runner::error("The dump '$file' is incomplete: its last line isn't there.");
+            $name = (string) $this->services()->getMainConfig()->get(MainConfigNames::DBname);
+            $question = "Import '$file' into the database '$name', replacing its tables?";
+            Runner::confirm($question, $assocArgs);
+            $dump->import($path) || Runner::error("Can't import '$file'.");
+        } finally {
+            $stdin && unlink($path);
+        }
+        // Cached data of the old rows, by their IDs, which new rows now take again: the object
+        // cache, the parser cache and, on SQLite, the separate cache database.
+        Runner::warning(
+            "The wiki's caches may still hold data of the replaced rows. Run mw cache flush, and "
+            . 'clear the object cache ($wgMainCacheType) if it is outside the database.'
+        );
+        Runner::success("Imported '$file' into the database '$name'.");
+    }
+
+    /**
+     * Stdin in a temporary file readable for its owner only.
+     */
+    private static function stdinFile(string $dir): string
+    {
+        $path = (string) tempnam($dir, 'mw-cli-');
+        $out = fopen($path, 'wb') ?: Runner::error("Can't write '$path'.");
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported below.
+        $copied = @stream_copy_to_stream(STDIN, $out) !== false && feof(STDIN);
+        if (!(fclose($out) && $copied)) {
+            unlink($path);
+            Runner::error("Can't copy the dump from stdin to '$dir'.");
+        }
+        return $path;
+    }
 
     /**
      * Runs SQL statements against the wiki's database, with the connection the wiki uses.
@@ -311,6 +444,32 @@ class Db extends Command
         Runner::success($counted
             ? self::plural($db->affectedRows(), 'row') . ' affected.'
             : 'The statement ran.');
+    }
+
+    /**
+     * The dump of the wiki's database; fails for PostgreSQL, which needs other client tools.
+     */
+    private function dump(): DatabaseDump
+    {
+        $db = $this->connection();
+        in_array($db->getType(), ['mysql', 'sqlite'], true)
+            || Runner::error('mw db export and import work with MySQL, MariaDB and SQLite.');
+        return new DatabaseDump($this->services()->getMainConfig(), $db);
+    }
+
+    /**
+     * A comma-separated list of table names, each of which must be one of $known.
+     *
+     * @param list<string> $known
+     * @return list<string>
+     */
+    private static function tableList(string|bool $list, array $known): array
+    {
+        $names = array_values(array_filter(array_map('trim', explode(',', (string) $list))));
+        foreach (array_diff($names, $known) as $name) {
+            Runner::error("Unknown table '$name'. `mw db tables` lists them.");
+        }
+        return $names;
     }
 
     /**

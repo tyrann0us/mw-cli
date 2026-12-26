@@ -166,3 +166,156 @@ Feature: Query the wiki's database and show its tables, size and status
       """
       Error: Cannot access the database:
       """
+
+  Scenario: The database is exported and imported back
+    Given a file "/tmp/mw-cli-search.sql" with:
+      """
+      SELECT COUNT(*) AS n FROM searchindex;
+      """
+    And a file "/tmp/mw-cli-odd.wiki" with:
+      """
+      Two lines, a quote ' and a /*_*/comment;
+      {$wgSitename} stays as it is;
+      """
+    When I run "echo 'Before the dump' | mw page create Dumped && mw page create Odd < /tmp/mw-cli-odd.wiki"
+    And I run "mw db export /tmp/mw-cli-dump.sql"
+    Then STDOUT should be:
+      """
+      Success: Exported the database to '/tmp/mw-cli-dump.sql'.
+      """
+    When I run "stat -c %a /tmp/mw-cli-dump.sql"
+    Then STDOUT should be:
+      """
+      600
+      """
+    When I run "mw maint sql /tmp/mw-cli-search.sql"
+    And I run "echo 'After the dump' | mw page update Dumped && mw page delete Main_Page --yes"
+    And I run "echo n | mw db import /tmp/mw-cli-dump.sql"
+    And I run "mw page get Dumped"
+    Then STDOUT should be:
+      """
+      After the dump
+      """
+    When I run "mw db import /tmp/mw-cli-dump.sql --yes"
+    Then STDOUT should contain:
+      """
+      Success: Imported '/tmp/mw-cli-dump.sql' into the database
+      """
+    And STDERR should contain:
+      """
+      Warning: The wiki's caches may still hold data of the replaced rows. Run mw cache flush, and clear the object cache ($wgMainCacheType) if it is outside the database.
+      """
+    When I run "mw page get Dumped"
+    Then STDOUT should be:
+      """
+      Before the dump
+      """
+    When I run "mw page get Odd"
+    Then STDOUT should be:
+      """
+      Two lines, a quote ' and a /*_*/comment;
+      {$wgSitename} stays as it is;
+      """
+    And I run "mw page get Main_Page"
+    When I run "mw db export - --tables=page | grep -c Dumped"
+    Then STDOUT should be:
+      """
+      1
+      """
+    # Not piped straight into the import: the dump's locks would wait for the import, and the
+    # import for them.
+    When I run "mw db export - --exclude-tables=page > /tmp/mw-cli-dump-rest.sql && mw db import - --yes < /tmp/mw-cli-dump-rest.sql"
+    And I run "cd /tmp && mw --path=/var/www/html db export --porcelain --tables=page,revision | grep -cE '^[a-z_]+-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}\.sql$'"
+    Then STDOUT should be:
+      """
+      1
+      """
+
+  Scenario: Exports and imports that can't work are refused
+    Given a file "/tmp/mw-cli-broken.sql" with:
+      """
+      INSERT INTO nonexistent VALUES (1);
+      -- Dump completed
+      """
+    And a file "/tmp/mw-cli-cut.sql" with:
+      """
+      DROP TABLE IF EXISTS page;
+      """
+    When I try "mw db export --tables=page,nonsense"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Unknown table 'nonsense'. `mw db tables` lists them.
+      """
+    When I try "mw db export --tables=page --exclude-tables=page"
+    Then STDERR should contain:
+      """
+      Error: No tables to export.
+      """
+    When I try "mw db export /nonexistent/dump.sql"
+    Then STDERR should contain:
+      """
+      Error: Can't export the database to '/nonexistent/dump.sql'.
+      """
+    When I try "mw db import /nonexistent/dump.sql --yes"
+    Then STDERR should contain:
+      """
+      Error: Can't read '/nonexistent/dump.sql'.
+      """
+    When I try "mw db import - < /tmp/mw-cli-broken.sql"
+    Then STDERR should contain:
+      """
+      Error: A dump from stdin needs --yes.
+      """
+    When I try "script -qec 'mw db import - --yes' /dev/null"
+    Then STDOUT should contain:
+      """
+      Error: The dump is read from stdin. Pipe it in, or name a file.
+      """
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw db import /tmp/mw-cli-broken.sql --yes"
+    Then STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I try "mw db import /tmp/mw-cli-cut.sql --yes"
+    Then STDERR should contain:
+      """
+      Error: The dump '/tmp/mw-cli-cut.sql' is incomplete: its last line isn't there.
+      """
+    # A temp directory without space for the copy of stdin.
+    When I try "avail=$(df -k --output=avail /dev/shm | tail -1) && dd if=/dev/zero of=/dev/shm/fill bs=1k count=$((avail - 64)) 2>/dev/null; head -c 1000000 /dev/zero | MW_CLI_TEST_TMP_DIRECTORY=/dev/shm mw db import - --yes"
+    Then STDERR should contain:
+      """
+      Error: Can't copy the dump from stdin to '/dev/shm'.
+      """
+    When I try "printf '' | mw db import - --yes"
+    Then STDERR should contain:
+      """
+      Error: The dump '-' is empty.
+      """
+    # Without space for the copy that an SQLite export reads from.
+    When I run "if test $(mw config get DBtype) = sqlite; then MW_CLI_TEST_TMP_DIRECTORY=/nonexistent mw db export /tmp/mw-cli-none.sql 2>&1 | grep -c export.the.database; else echo 1; fi"
+    Then STDOUT should be:
+      """
+      1
+      """
+    When I try "mw db import /tmp/mw-cli-broken.sql --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't import '/tmp/mw-cli-broken.sql'.
+      """
+
+  Scenario: New rows after an import don't take the IDs of deleted ones
+    Given a file "/tmp/mw-cli-ids.sql" with:
+      """
+      SELECT (SELECT MAX(page_id) FROM page) > (SELECT MAX(ar_page_id) FROM archive) AS newer;
+      """
+    When I run "echo gone | mw page create Gone && mw page delete Gone --yes"
+    And I run "mw db export /tmp/mw-cli-ids-dump.sql && mw db import /tmp/mw-cli-ids-dump.sql --yes"
+    And I run "echo new | mw page create Newer"
+    And I run "mw maint sql /tmp/mw-cli-ids.sql"
+    Then STDOUT should contain:
+      """
+      [newer] => 1
+      """

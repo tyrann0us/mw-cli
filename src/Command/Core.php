@@ -9,6 +9,7 @@ use Composer\Semver\Semver;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Registration\ExtensionRegistry;
 use MwCli\Command;
+use MwCli\DatabaseDump;
 use MwCli\Download;
 use MwCli\ExitException;
 use MwCli\Formatter;
@@ -17,7 +18,6 @@ use MwCli\Package;
 use MwCli\Release;
 use MwCli\Runner;
 use Throwable;
-use Wikimedia\IPUtils;
 
 /**
  * Maintains the MediaWiki installation.
@@ -1004,25 +1004,11 @@ class Core extends Command
             is_file("$file-wal") && self::put("$file-wal", "$backup/database.sqlite-wal");
             return;
         }
-        // As MediaWiki reads it: "host:/path" names a socket, else a host with an optional port,
-        // an IPv6 address in brackets.
-        $server = (string) $this->config(MainConfigNames::DBserver);
-        $socket = str_contains($server, ':/') ? substr((string) strstr($server, ':/'), 1) : null;
-        $server = $socket === null ? $server : (string) strstr($server, ':/', true);
-        [$host, $port] = IPUtils::splitHostAndPort($server) ?: [$server, false];
-        $command = array_values(array_filter([
-            'mysqldump', '--single-transaction', '--no-tablespaces',
-            '--default-character-set=binary',
-            '--user=' . $this->config(MainConfigNames::DBuser), "--host=$host",
-            $port !== false ? "--port=$port" : '', $socket !== null ? "--socket=$socket" : '',
-            (string) $this->config(MainConfigNames::DBname),
-        ]));
-        $env = ['MYSQL_PWD' => (string) $this->config(MainConfigNames::DBpassword)] + getenv();
-        $pipes = [];
-        $output = [1 => ['file', "$backup/database.sql", 'w'], 2 => STDERR];
-        $process = proc_open($command, $output, $pipes, null, $env);
-        $dumped = $process !== false && proc_close($process) === 0;
-        $dumped || unlink("$backup/database.sql");
+        $db = $this->services()->getDBLoadBalancerFactory()->getMainLB()
+            ->getMaintenanceConnectionRef(DB_PRIMARY);
+        $dump = new DatabaseDump($this->services()->getMainConfig(), $db);
+        // The whole database, with tables that other wikis share, which update.php can change.
+        $dumped = $dump->export([], "$backup/database.sql");
         $dumped || Runner::error("Can't back up the database: mysqldump failed.");
     }
 
