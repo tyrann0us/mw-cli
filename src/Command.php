@@ -13,6 +13,7 @@ use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\MediaWikiServices;
 use MediaWiki\Page\PageIdentity;
+use MediaWiki\Revision\RevisionAccessException;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
@@ -214,6 +215,25 @@ abstract class Command
             // Reading a directory gives '' on Linux, which would blank a page.
             : (is_dir($file) ? false : @file_get_contents($file));
         return $text === false ? Runner::error("Can't read '$file'.") : $text;
+    }
+
+    /**
+     * The serialized text of the page's current revision, or null if there is none or it can't be
+     * read: its stored text is missing, or its content model is no longer installed. MediaWiki
+     * doesn't hide the text of a current revision.
+     */
+    protected function pageText(PageIdentity $page): ?string
+    {
+        $wikiPage = $this->services()->getWikiPageFactory()->newFromTitle($page);
+        $models = $this->services()->getContentHandlerFactory();
+        if (!$models->isDefinedModel($wikiPage->getContentModel())) {
+            return null;
+        }
+        try {
+            return $wikiPage->getContent()?->serialize();
+        } catch (RevisionAccessException) {
+            return null;
+        }
     }
 
     /**
