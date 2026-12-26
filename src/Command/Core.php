@@ -33,11 +33,6 @@ class Core extends Command
         'verifyChecksums' => 'verify-checksums',
     ];
 
-    // Module:Version holds the newest release of each supported branch, for mediawiki.org's
-    // version templates. Its source is Lua, one `releases["1.43.14"] = "<date>"` line each.
-    private const RELEASES = 'https://www.mediawiki.org/w/api.php?action=query&prop=revisions'
-        . '&titles=Module:Version&rvprop=content&rvslots=main&format=json&formatversion=2';
-
     /**
      * Lists the MediaWiki releases the wiki can update to.
      *
@@ -103,6 +98,68 @@ class Core extends Command
         }
         $fields = ['version', 'update_type', 'package_url'];
         Formatter::items(array_values($rows), $assocArgs, $fields);
+    }
+
+    /**
+     * Downloads a MediaWiki release into --path and unpacks it.
+     *
+     * Without --version, it takes the newest release; with a branch such as 1.43, the newest
+     * release of that branch. Both come from mediawiki.org's list of supported releases. The
+     * tarball comes from releases.wikimedia.org into ~/.mw/cache/, which keeps as many as `keep`
+     * in the config files says, and its signature is checked with gpgv. Without --path on the
+     * command line, it unpacks into the current directory; the path in the config files, which
+     * names a wiki, doesn't count. It needs no wiki; MediaWiki's installer sets one up.
+     *
+     * ## OPTIONS
+     *
+     * [--version=<version>]
+     * : A release such as 1.43.14, or a branch such as 1.43 for its newest release. Default:
+     * the newest release.
+     *
+     * [--force]
+     * : Unpack into a directory that isn't empty, replacing files with the same name. A
+     * directory with a LocalSettings.php is a wiki, which `mw core update` updates.
+     *
+     * ## EXAMPLES
+     *
+     *     mw --path=/var/www/w core download
+     *     mw core download --version=1.43
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function download(array $args, array $assocArgs): void
+    {
+        $dir = $this->cli->targetPath();
+        if (file_exists($dir) && !is_dir($dir)) {
+            Runner::error("'$dir' isn't a directory.");
+        }
+        // A wiki there is updated with `mw core update`, which keeps a backup. This also guards
+        // against a --path that an SSH alias passes on, which names the remote wiki.
+        is_file("$dir/LocalSettings.php") && Runner::error(
+            "'$dir' holds a wiki. Use mw core update to update it."
+        );
+        $empty = !is_dir($dir) || scandir($dir) === ['.', '..'];
+        $empty || !empty($assocArgs['force'])
+            || Runner::error("'$dir' isn't empty. Use --force to unpack into it anyway.");
+        $keep = $this->cli->keep();
+        // Without a wiki, there are no proxy settings for MediaWiki's client.
+        $download = new Download(null);
+        $version = self::downloadVersion($assocArgs['version'] ?? null, $download);
+        Runner::progress("Downloading MediaWiki $version...");
+        $cache = $this->cli->cacheDir();
+        $release = Release::get($version, $cache, static fn (): Download => $download);
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported below.
+        is_dir($dir) || @mkdir($dir, 0755, true) || Runner::error("Can't create '$dir'.");
+        // Ctrl-C or a lost SSH connection mustn't leave the files half moved.
+        $previous = self::ignoreSignals();
+        try {
+            $release->unpackInto($dir);
+        } finally {
+            self::restoreSignals($previous);
+        }
+        Release::prune($cache, $keep, [$version]);
+        Runner::success("Downloaded MediaWiki $version to '$dir'.");
     }
 
     /**
@@ -651,16 +708,14 @@ class Core extends Command
             $failed = self::restore($wiki, "$backup/files", $added, $saved);
             self::rollbackError($site, $reason, $target, $backup, $failed === []);
         } finally {
-            foreach ($previous as $signal => $handler) {
-                pcntl_signal($signal, $handler);
-            }
+            self::restoreSignals($previous);
         }
         return $backup;
     }
 
     /**
      * Ignores Ctrl-C, a closed SSH connection (SIGHUP) and a kill (SIGTERM), which would stop
-     * the update halfway, and returns their handlers before.
+     * an update or a download halfway, and returns their handlers before.
      *
      * @return array<int,mixed>
      */
@@ -672,6 +727,16 @@ class Core extends Command
             pcntl_signal($signal, static fn () => null);
         }
         return $previous;
+    }
+
+    /**
+     * @param array<int,mixed> $previous The handlers ignoreSignals() returned.
+     */
+    private static function restoreSignals(array $previous): void
+    {
+        foreach ($previous as $signal => $handler) {
+            pcntl_signal($signal, $handler);
+        }
     }
 
     /**
@@ -866,24 +931,36 @@ class Core extends Command
     }
 
     /**
-     * The supported releases from mediawiki.org, oldest first.
+     * The release that --version names: a release as it is, the newest of a branch, or, without
+     * it, the newest of all. Only branches and the default need mediawiki.org's list.
+     */
+    private static function downloadVersion(mixed $version, Download $download): string
+    {
+        $version = is_string($version) ? $version : null;
+        if ($version !== null && !preg_match('/^\d+\.\d+$/', $version)) {
+            return $version;
+        }
+        $releases = Release::versions($download);
+        $branch = array_filter(
+            $releases,
+            static fn (string $release): bool => $version === null
+                || Release::branch($release) === $version
+        );
+        $branch !== [] || Runner::error(
+            "MediaWiki $version isn't a supported branch. Supported: "
+            . implode(', ', array_map(Release::branch(...), $releases)) . '.'
+        );
+        return end($branch);
+    }
+
+    /**
+     * The newest release of each supported branch, oldest first.
      *
      * @return non-empty-list<string>
      */
     private function releases(): array
     {
-        $file = (string) tempnam(sys_get_temp_dir(), 'mw-releases');
-        $download = new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true);
-        $failed = $download->toFile(self::RELEASES, $file, ['timeout' => 25]);
-        $json = json_decode((string) file_get_contents($file), true);
-        unlink($file);
-        $failed === null || Runner::error("Can't look up the MediaWiki releases: $failed");
-        $source = $json['query']['pages'][0]['revisions'][0]['slots']['main']['content'] ?? null;
-        $source = is_string($source) ? $source : '';
-        preg_match_all('/^releases\["(\d+\.\d+\.\d+)"\]/m', $source, $match);
-        $releases = $match[1];
-        $releases !== [] || Runner::error("Can't read the MediaWiki releases from mediawiki.org.");
-        usort($releases, static fn (string $one, string $two): int => version_compare($one, $two));
-        return $releases;
+        $http = $this->services()->getHttpRequestFactory();
+        return Release::versions(new Download($http, $this->statusText(...), true));
     }
 }

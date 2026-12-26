@@ -74,7 +74,8 @@ class Runner
 
         [$config, $this->configFiles] = Config::load($cwd, $home);
         $this->global = Config::resolve($config, $alias, $flags);
-        // Not a flag, see keep().
+        // Not flags: --path as given on the command line, see targetPath(), and keep().
+        $this->global['given-path'] = $flags['path'] ?? false;
         $this->global['keep'] = is_scalar($config['keep'] ?? null) ? (string) $config['keep'] : '3';
         self::$quiet = !empty($this->global['quiet']);
         $this->loadPackages();
@@ -295,7 +296,7 @@ class Runner
                 'This does not seem to be a MediaWiki installation. '
                 . 'Pass --path=<path> or run mw inside one.'
             )
-            : $this->expandWikiPath($path);
+            : $this->expandWikiPath();
         $path = realpath($path) ?: $path;
 
         $defines = (string) file_get_contents("$path/includes/Defines.php");
@@ -309,14 +310,32 @@ class Runner
     }
 
     /**
-     * The --path value with ~ expanded and made absolute. Fails if it isn't a wiki.
+     * --path for a command that puts a wiki there, such as `mw core download`: only as given on
+     * the command line, as the path in the config files names an existing wiki. By default the
+     * cwd. It needn't hold a wiki yet.
      */
-    private function expandWikiPath(string $path): string
+    public function targetPath(): string
+    {
+        return $this->absolute($this->flag('given-path') ?? $this->cwd);
+    }
+
+    /**
+     * $path with ~ expanded and made absolute.
+     */
+    private function absolute(string $path): string
     {
         if ($this->home !== null && preg_match('#^~(/|$)#', $path)) {
             $path = $this->home . substr($path, 1);
         }
-        $path = str_starts_with($path, '/') ? $path : "$this->cwd/$path";
+        return rtrim(str_starts_with($path, '/') ? $path : "$this->cwd/$path", '/') ?: '/';
+    }
+
+    /**
+     * The --path value with ~ expanded and made absolute. Fails if it isn't a wiki.
+     */
+    private function expandWikiPath(): string
+    {
+        $path = $this->absolute((string) $this->flag('path'));
         if (!self::isWiki($path)) {
             self::error("No MediaWiki installation found in '$path'.");
         }

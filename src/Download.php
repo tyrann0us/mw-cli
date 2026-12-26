@@ -10,19 +10,21 @@ use StatusValue;
 
 /**
  * Downloads a URL into a file through MediaWiki's HTTP client, which follows the wiki's proxy
- * settings.
+ * settings, or, for commands without a wiki, through PHP's own HTTP client.
  */
 final class Download
 {
     /**
-     * @param Closure $statusText Command::statusText(), for MediaWiki's error messages. Not
+     * @param HttpRequestFactory|null $http MediaWiki's client; null without a wiki, which uses
+     *     PHP's client, https only.
+     * @param Closure|null $statusText Command::statusText(), for MediaWiki's error messages. Not
      *     typed further: StatusValue is generic only after MediaWiki 1.43.
      * @param bool $httpsOnly Refuse a redirect to anything but https: anyone on the way could
      *     swap a plain http download.
      */
     public function __construct(
-        private readonly HttpRequestFactory $http,
-        private readonly Closure $statusText,
+        private readonly ?HttpRequestFactory $http,
+        private readonly ?Closure $statusText = null,
         private readonly bool $httpsOnly = false
     ) {
     }
@@ -35,6 +37,22 @@ final class Download
      */
     public function toFile(string $url, string $path, array $options = [], int $max = PHP_INT_MAX): ?string
     {
+        return $this->http === null
+            ? self::streamToFile($url, $path, (int) ($options['timeout'] ?? 30), $max)
+            : $this->httpToFile($this->http, $url, $path, $options, $max);
+    }
+
+    /**
+     * @param array<string,mixed> $options
+     */
+    private function httpToFile(
+        HttpRequestFactory $http,
+        string $url,
+        string $path,
+        array $options,
+        int $max
+    ): ?string {
+
         $file = fopen($path, 'wb');
         $options = ['followRedirects' => false] + $options;
         $written = 0;
@@ -49,7 +67,7 @@ final class Download
             $file && ftruncate($file, 0) && rewind($file);
             $written = 0;
             $short = false;
-            $request = $this->http->create($url, $options, __METHOD__);
+            $request = $http->create($url, $options, __METHOD__);
             // Streams the body into the file, so a large file doesn't have to fit into memory,
             // and stops once it is larger than $max.
             // Without curl, the client doesn't stop on a short write, so it is noted here.
@@ -83,9 +101,75 @@ final class Download
             $code >= 300 && $code < 400 => "Can't download it: it redirects too often, or nowhere.",
             $status->isOK() => null,
             // A failed connection brings a second error, a meaningless "0 Error" status.
-            default => "Can't download it: " . rtrim(($this->statusText)(
+            default => "Can't download it: " . rtrim(($this->statusText ?? 'strval')(
                 StatusValue::newFatal($status->getMessages()[0])
             ), '.') . '.',
+        };
+    }
+
+    /**
+     * Without a wiki: PHP's HTTP client, with no proxy, since there are no wiki settings for one.
+     * Only https, also after a redirect, as there's no wiki whose settings could allow more. The
+     * body is streamed into the file.
+     */
+    private static function streamToFile(string $url, string $path, int $timeout, int $max): ?string
+    {
+        $context = stream_context_create(['http' => [
+            'follow_location' => 0,
+            // An error response opens too, so its status can be reported.
+            'ignore_errors' => true,
+            'timeout' => $timeout,
+            'header' => "User-Agent: MW-CLI\r\n",
+        ],
+        ]);
+        for ($hops = 0; $hops <= 5; $hops++) {
+            if (!str_starts_with($url, 'https://')) {
+                return "Can't download it: it redirects to '$url', which isn't secure.";
+            }
+            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported below.
+            $in = @fopen($url, 'rb', false, $context);
+            if ($in === false) {
+                $host = (string) parse_url($url, PHP_URL_HOST);
+                return "Can't download it: can't connect to $host.";
+            }
+            $headers = stream_get_meta_data($in)['wrapper_data'] ?? [];
+            $headers = is_array($headers) ? $headers : [];
+            $code = (int) (explode(' ', (string) ($headers[0] ?? ''))[1] ?? 0);
+            $fields = [];
+            foreach ($headers as $header) {
+                [$name, $value] = explode(':', (string) $header, 2) + [1 => ''];
+                $fields[strtolower($name)] = trim($value);
+            }
+            $next = self::redirect($code, $fields['location'] ?? '', $url);
+            if ($next === null) {
+                $length = isset($fields['content-length']) ? (int) $fields['content-length'] : null;
+                return self::copy($in, $path, $code, $max, $length);
+            }
+            fclose($in);
+            $url = $next;
+        }
+        return "Can't download it: it redirects too often, or nowhere.";
+    }
+
+    /**
+     * Copies a response that isn't a redirect into the file. A body shorter than its
+     * Content-Length means the connection ended early.
+     *
+     * @param resource $in
+     */
+    // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
+    private static function copy($in, string $path, int $code, int $max, ?int $length): ?string
+    {
+        $out = $code >= 200 && $code < 300 ? fopen($path, 'wb') : false;
+        $copied = $out ? stream_copy_to_stream($in, $out, $max === PHP_INT_MAX ? null : $max + 1) : 0;
+        fclose($in);
+        $out && fclose($out);
+        return match (true) {
+            $out === false => "Can't download it: the server answered with HTTP status $code.",
+            $copied === false => "Can't copy it to a temporary file.",
+            $length !== null && $copied < $length
+                => "Can't download it: the connection ended early.",
+            default => $copied > $max ? "The file is larger than $max bytes." : null,
         };
     }
 

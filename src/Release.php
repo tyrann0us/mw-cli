@@ -20,6 +20,11 @@ final class Release
 {
     public const DOWNLOADS = 'https://releases.wikimedia.org/mediawiki/';
 
+    // Module:Version holds the newest release of each supported branch, for mediawiki.org's
+    // version templates. Its source is Lua, one `releases["1.43.14"] = "<date>"` line each.
+    private const VERSIONS = 'https://www.mediawiki.org/w/api.php?action=query&prop=revisions'
+        . '&titles=Module:Version&rvprop=content&rvslots=main&format=json&formatversion=2';
+
     private function __construct(
         public readonly string $version,
         private readonly string $tarball
@@ -56,6 +61,27 @@ final class Release
         }
         self::checkSignature($version, $tarball, $dir);
         return new self($version, $tarball);
+    }
+
+    /**
+     * The newest release of each supported branch, from mediawiki.org, oldest first.
+     *
+     * @return non-empty-list<string>
+     */
+    public static function versions(Download $download): array
+    {
+        $file = (string) tempnam(sys_get_temp_dir(), 'mw-releases');
+        $failed = $download->toFile(self::VERSIONS, $file, ['timeout' => 25]);
+        $json = json_decode((string) file_get_contents($file), true);
+        unlink($file);
+        $failed === null || Runner::error("Can't look up the MediaWiki releases: $failed");
+        $source = $json['query']['pages'][0]['revisions'][0]['slots']['main']['content'] ?? null;
+        $source = is_string($source) ? $source : '';
+        preg_match_all('/^releases\["(\d+\.\d+\.\d+)"\]/m', $source, $match);
+        $releases = $match[1];
+        $releases !== [] || Runner::error("Can't read the MediaWiki releases from mediawiki.org.");
+        usort($releases, static fn (string $one, string $two): int => version_compare($one, $two));
+        return $releases;
     }
 
     /**
@@ -103,18 +129,63 @@ final class Release
     }
 
     /**
-     * Unpacks the release next to its tarball and returns the folder. Each time anew, so the
-     * files always come from the tarball whose signature was just checked.
+     * Unpacks the release into $dir, or next to its tarball, and returns the folder. Each time
+     * anew, so the files always come from the tarball whose signature was just checked. Files
+     * already in $dir are replaced.
      */
-    public function extract(): string
+    public function extract(?string $dir = null): string
     {
-        // A folder of its own for each run, which another update of the same release can't
-        // change.
-        $dir = substr($this->tarball, 0, -strlen('.tar.gz')) . '-' . bin2hex(random_bytes(4));
+        // By default a folder of its own for each run, which another update of the same release
+        // can't change.
+        $dir ??= substr($this->tarball, 0, -strlen('.tar.gz')) . '-' . bin2hex(random_bytes(4));
         foreach ($this->entries($dir) as $unused) {
             // Unpacking happens while reading.
         }
         return $dir;
+    }
+
+    /**
+     * Unpacks the release into $dir, which may hold other files, for `mw core download`. It
+     * unpacks into a private folder in $dir and checks every path before it moves the first
+     * file, so a failed check writes nothing. rename() replaces a link at a file's path, where
+     * writing would follow it. ponytail: a folder swapped for a link between check and move is
+     * still followed; refusing folders that other users can write to would close that.
+     */
+    public function unpackInto(string $dir): void
+    {
+        $temp = "$dir/.mw-cli-" . bin2hex(random_bytes(4));
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported here.
+        @mkdir($temp, 0700) || Runner::error("Can't write to '$dir'.");
+        try {
+            $files = array_keys(iterator_to_array($this->entries($temp)));
+            array_walk($files, static fn (string $path) => self::checkTarget($dir, $path));
+            foreach ($files as $path) {
+                $folder = dirname("$dir/$path");
+                is_dir($folder) || mkdir($folder, 0755, true);
+                rename("$temp/$path", "$dir/$path") || Runner::error("Can't write '$dir/$path'.");
+            }
+        } finally {
+            Package::removeDir($temp);
+        }
+    }
+
+    /**
+     * Fails if the file at $path can't go into $dir: a folder on the way is a link, no folder
+     * or not writable, or a folder is where the file goes.
+     */
+    private static function checkTarget(string $dir, string $path): void
+    {
+        $parts = explode('/', $path);
+        $file = array_pop($parts);
+        foreach ($parts as $part) {
+            $dir .= "/$part";
+            is_link($dir) && Runner::error("'$dir' is a symbolic link. Remove it first.");
+            file_exists($dir) && !is_dir($dir) && Runner::error("'$dir' isn't a directory.");
+            // rename() needs to write the folder the file goes into.
+            is_dir($dir) && !is_writable($dir) && Runner::error("Can't write to '$dir'.");
+        }
+        is_dir("$dir/$file") && !is_link("$dir/$file")
+            && Runner::error("'$dir/$file' is a directory.");
     }
 
     /**
