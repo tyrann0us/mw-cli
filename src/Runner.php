@@ -316,13 +316,13 @@ class Runner
      */
     public function targetPath(): string
     {
-        return $this->absolute($this->flag('given-path') ?? $this->cwd);
+        return $this->absolutePath($this->flag('given-path') ?? $this->cwd);
     }
 
     /**
-     * $path with ~ expanded and made absolute.
+     * $path with ~ expanded and made absolute against the cwd.
      */
-    private function absolute(string $path): string
+    public function absolutePath(string $path): string
     {
         if ($this->home !== null && preg_match('#^~(/|$)#', $path)) {
             $path = $this->home . substr($path, 1);
@@ -335,7 +335,7 @@ class Runner
      */
     private function expandWikiPath(): string
     {
-        $path = $this->absolute((string) $this->flag('path'));
+        $path = $this->absolutePath((string) $this->flag('path'));
         if (!self::isWiki($path)) {
             self::error("No MediaWiki installation found in '$path'.");
         }

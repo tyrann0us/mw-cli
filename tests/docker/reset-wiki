@@ -8,8 +8,9 @@ find /var/www/html/images -mindepth 1 -maxdepth 1 ! -name .htaccess ! -name READ
 rm -rf /var/www/html/scenario
 # Release tarballs that the `mw core verify-checksums` and `mw core update` scenarios downloaded,
 # the backups of `mw core update`, the copy of the wiki it updates, the releases `mw core download`
-# unpacked, and what a scenario put into /dev/shm to fill it up.
-rm -rf /root/.mw/cache /root/.mw/backups /tmp/mw-cli-wiki /tmp/mw-cli-download* /dev/shm/.mw /dev/shm/fill
+# unpacked, the wikis `mw core install` installed, and what a scenario put into /dev/shm to fill
+# it up.
+rm -rf /root/.mw/cache /root/.mw/backups /tmp/mw-cli-wiki /tmp/mw-cli-download* /tmp/mw-cli-install* /dev/shm/.mw /dev/shm/fill
 # Extensions and skins that the `mw extension install` and `mw skin install` scenarios install.
 rm -rf /var/www/html/extensions/MwCliTest* /var/www/html/skins/MwCliTest*
 # A stand-in for PsySH, which the test wiki lacks (it's installed without dev packages).

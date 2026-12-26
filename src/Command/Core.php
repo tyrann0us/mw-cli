@@ -163,6 +163,110 @@ class Core extends Command
     }
 
     /**
+     * Installs the MediaWiki in --path and writes its LocalSettings.php.
+     *
+     * Runs MediaWiki's installer, which creates the database tables and the administrator. The
+     * passwords come from stdin, the administrator's on the first line and the database user's
+     * on the second, and reach the installer in files only it can read, never on a command line.
+     * Without --path on the command line, it installs the MediaWiki in the current directory.
+     * Extensions are added afterwards with `mw extension install --activate`.
+     *
+     * ## OPTIONS
+     *
+     * --url=<url>
+     * : The wiki's address, such as https://wiki.example.org/w. Its path is where index.php is.
+     *
+     * --title=<title>
+     * : The wiki's name.
+     *
+     * --admin-user=<user>
+     * : The administrator's user name.
+     *
+     * [--lang=<code>]
+     * : The wiki's language. Default: en.
+     *
+     * [--dbtype=<type>]
+     * : mysql, postgres or sqlite. Default: mysql.
+     *
+     * [--dbhost=<host>]
+     * : The database server, with a port if needed. Default: localhost.
+     *
+     * [--dbname=<name>]
+     * : The database. Default: my_wiki.
+     *
+     * [--dbuser=<user>]
+     * : The database user. Default: root.
+     *
+     * [--dbprefix=<prefix>]
+     * : A prefix for the table names.
+     *
+     * [--dbpath=<dir>]
+     * : The directory of SQLite databases, relative to the current directory. Default: data in
+     * the wiki's directory.
+     *
+     * [--skins=<skins>]
+     * : Comma-separated skins to load. Default: all in skins/.
+     *
+     * ## EXAMPLES
+     *
+     *     printf '%s\n%s\n' "$ADMIN_PASSWORD" "$DB_PASSWORD" | mw --path=/var/www/w core install \
+     *         --url=https://wiki.example.org/w --title='Example Wiki' --admin-user=Admin \
+     *         --dbname=wiki --dbuser=wiki
+     *     echo "$ADMIN_PASSWORD" | mw core install --url=http://localhost --title=Test \
+     *         --admin-user=Admin --dbtype=sqlite --dbpath=/var/lib/mediawiki
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function install(array $args, array $assocArgs): void
+    {
+        $dir = $this->cli->targetPath();
+        is_file("$dir/maintenance/run.php") && is_file("$dir/includes/Defines.php")
+            || Runner::error("'$dir' has no MediaWiki files. Run mw core download first.");
+        // Installed already is a success, so provisioning scripts can run it again.
+        if (is_file("$dir/LocalSettings.php")) {
+            Runner::success("The wiki in '$dir' is installed already.");
+            return;
+        }
+        $title = (string) $assocArgs['title'];
+        $admin = (string) $assocArgs['admin-user'];
+        // The installer asks for an empty or "0" name, and stdin is already read, so its
+        // defaults would replace the other options.
+        foreach (['--title' => $title, '--admin-user' => $admin] as $option => $value) {
+            in_array(trim($value), ['', '0'], true) && Runner::error("$option needs a value.");
+        }
+        $url = (string) $assocArgs['url'];
+        $parts = parse_url($url) ?: [];
+        in_array($parts['scheme'] ?? '', ['http', 'https'], true) && isset($parts['host'])
+            || Runner::error("Invalid URL '$url'.");
+        stream_isatty(STDIN) && Runner::error(
+            "The passwords are read from stdin: the administrator's on the first line, the "
+            . "database user's on the second. Pipe them in."
+        );
+        $passwords = explode("\n", str_replace("\r", '', (string) stream_get_contents(STDIN)));
+        $passwords[0] !== '' || Runner::error("The administrator's password is empty.");
+        $files = [];
+        try {
+            $options = $this->installOptions($assocArgs, $parts);
+            $secrets = ['passfile' => $passwords[0], 'dbpassfile' => $passwords[1] ?? ''];
+            foreach ($secrets as $name => $password) {
+                // tempnam() creates the file readable for its owner only.
+                $files[] = $file = (string) tempnam(sys_get_temp_dir(), 'mw-cli-');
+                file_put_contents($file, $password);
+                $options[] = "--$name=$file";
+            }
+            // Ctrl-C reaches the installer, while mw goes on to remove the password files. The
+            // -- keeps a name that starts with - from being read as an option.
+            $previous = self::ignoreSignals();
+            $this->maintenance(['install', ...$options, '--', $title, $admin], false, $dir);
+        } finally {
+            self::restoreSignals($previous ?? []);
+            array_map('unlink', $files);
+        }
+        Runner::success("Installed the wiki '$title' at '$url'.");
+    }
+
+    /**
      * Updates MediaWiki to a newer release.
      *
      * Updates to the newest release of the wiki's branch, such as 1.43.14 for 1.43.2, or to the
@@ -920,6 +1024,41 @@ class Core extends Command
         $dumped = $process !== false && proc_close($process) === 0;
         $dumped || unlink("$backup/database.sql");
         $dumped || Runner::error("Can't back up the database: mysqldump failed.");
+    }
+
+    /**
+     * The installer's options for `mw core install`: the server and script path from the URL,
+     * and the database and other settings as given.
+     *
+     * @param array<string,string|bool> $assocArgs
+     * @param array<string,int|string> $url The parts of --url.
+     * @return list<string>
+     */
+    private function installOptions(array $assocArgs, array $url): array
+    {
+        $port = isset($url['port']) ? ":{$url['port']}" : '';
+        $options = [
+            "--server={$url['scheme']}://{$url['host']}$port",
+            '--scriptpath=' . rtrim((string) ($url['path'] ?? ''), '/'),
+        ];
+        $names = [
+            'lang' => 'lang',
+            'dbtype' => 'dbtype',
+            'dbhost' => 'dbserver',
+            'dbname' => 'dbname',
+            'dbuser' => 'dbuser',
+            'dbprefix' => 'dbprefix',
+            'dbpath' => 'dbpath',
+            'skins' => 'skins',
+        ];
+        // The installer writes --dbpath into LocalSettings.php as it is, where a relative path
+        // would depend on the directory of each request.
+        isset($assocArgs['dbpath'])
+            && $assocArgs['dbpath'] = $this->cli->absolutePath((string) $assocArgs['dbpath']);
+        foreach (array_intersect_key($names, $assocArgs) as $option => $name) {
+            $options[] = "--$name=" . (string) $assocArgs[$option];
+        }
+        return $options;
     }
 
     /**

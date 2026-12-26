@@ -254,10 +254,11 @@ abstract class Command
      *
      * @param string[] $args The script name and its arguments.
      * @param bool $interactive Whether the script is a prompt the user types into.
+     * @param string|null $path The wiki's files, for a wiki that isn't installed yet.
      */
-    protected function maintenance(array $args, bool $interactive = false): void
+    protected function maintenance(array $args, bool $interactive = false, ?string $path = null): void
     {
-        $path = $this->cli->wikiPath();
+        $path ??= $this->cli->wikiPath();
         // MediaWiki prefers MW_INSTALL_PATH to the script's location, so one set for another
         // wiki would win over --path.
         putenv("MW_INSTALL_PATH=$path");
