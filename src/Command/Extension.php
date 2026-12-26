@@ -95,7 +95,8 @@ class Extension extends Command
      *
      * [--branch=<branch>]
      * : Branch of a name or git URL, e.g. master. Default: the branch of the installed MediaWiki
-     * for a name, the default branch of a git repository.
+     * for a name, the default branch of a git repository. `mw extension update` keeps a name on the
+     * branch given here.
      *
      * [--with-dependencies]
      * : Also install the extensions they require that aren't active, by name from mediawiki.org.
@@ -139,6 +140,9 @@ class Extension extends Command
      * [--status=<status>]
      * : Only extensions with this status: active or inactive.
      *
+     * [--update=<update>]
+     * : Only extensions with this update field: available, none or unavailable.
+     *
      * [--limit=<n>]
      * : List at most this many extensions.
      *
@@ -146,7 +150,9 @@ class Extension extends Command
      * : table, json, csv, yaml, ids or count.
      *
      * [--fields=<fields>]
-     * : Comma-separated fields to show: name, status, version, path (the extension's directory).
+     * : Comma-separated fields to show: name, status, version, path (the extension's
+     * directory), update and update_version (see `mw extension update`, which they ask
+     * mediawiki.org for).
      * Default: name, status, version.
      *
      * [--field=<field>]
@@ -157,6 +163,7 @@ class Extension extends Command
      *     mw extension list
      *     mw extension list --status=active --field=name
      *     mw extension list --format=json
+     *     mw extension list --update=available --fields=name,version,update_version
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -168,17 +175,69 @@ class Extension extends Command
         $directory = $this->services()->getMainConfig()->get(MainConfigNames::ExtensionDirectory);
         $registry = $this->services()->getExtensionRegistry();
         $rows = Extensions::extensions($registry, (string) $directory)->rows($status);
+        $rows = $this->installer()->withUpdates(array_values($rows), $assocArgs);
         // A wiki has a few dozen extensions at most, so they are cut here.
         Formatter::items(array_slice($rows, 0, $limit), $assocArgs, ['name', 'status', 'version']);
     }
 
+    /**
+     * Updates extensions installed from mediawiki.org to the newest download of their branch.
+     *
+     * mediawiki.org's downloads include a gitinfo.json with their commit. When the download for
+     * the branch has another commit, there is an update. Each extension with an update is replaced
+     * as `mw extension install --force` replaces it, after the same checks, and its old files
+     * go, including a vendor/ directory from composer install. A named extension without such a
+     * download, such as a git checkout, is refused; git pull updates a checkout. Warns about
+     * extensions that may need `mw core update-db`.
+     *
+     * ## OPTIONS
+     *
+     * [<extension>...]
+     * : Directory names of installed extensions.
+     *
+     * [--all]
+     * : Update every installed extension that has an update.
+     *
+     * [--branch=<branch>]
+     * : The branch to compare with and download, e.g. master. Default: the branch `mw extension
+     * install --branch` downloaded, or else the branch of the installed MediaWiki.
+     *
+     * [--dry-run]
+     * : List the updates without installing them.
+     *
+     * [--format=<format>]
+     * : Format of the --dry-run list: table, json, csv, yaml, ids or count.
+     *
+     * ## EXAMPLES
+     *
+     *     mw extension update --all --dry-run
+     *     mw extension update --all
+     *     mw extension update Cite
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function update(array $args, array $assocArgs): void
+    {
+        $all = !empty($assocArgs['all']);
+        $args === [] && !$all && Runner::error('Name an extension, or use --all.');
+        $branch = isset($assocArgs['branch']) ? (string) $assocArgs['branch'] : null;
+        $dryRun = !empty($assocArgs['dry-run']);
+        $installer = $this->installer();
+        $rows = $installer->update(array_values($args), $all, $branch, $dryRun, MW_CONFIG_FILE);
+        $fields = ['name', 'version', 'update_version'];
+        $dryRun && Formatter::items($rows, $assocArgs, $fields);
+    }
+
     private function installer(): ExtensionInstaller
     {
-        $directory = (string) $this->services()->getMainConfig()->get(MainConfigNames::ExtensionDirectory);
+        $config = $this->services()->getMainConfig();
+        $directory = (string) $config->get(MainConfigNames::ExtensionDirectory);
         return ExtensionInstaller::extensions(
             new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true),
             $this->services()->getExtensionRegistry(),
-            $directory
+            $directory,
+            (string) $config->get(MainConfigNames::TmpDirectory)
         );
     }
 }

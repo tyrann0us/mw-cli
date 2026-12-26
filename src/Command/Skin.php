@@ -95,7 +95,8 @@ class Skin extends Command
      *
      * [--branch=<branch>]
      * : Branch of a name or git URL, e.g. master. Default: the branch of the installed MediaWiki
-     * for a name, the default branch of a git repository.
+     * for a name, the default branch of a git repository. `mw skin update` keeps a name on the
+     * branch given here.
      *
      * [--with-dependencies]
      * : Also install the skins they require that aren't active, by name from mediawiki.org.
@@ -141,6 +142,9 @@ class Skin extends Command
      * [--status=<status>]
      * : Only skins with this status: active or inactive.
      *
+     * [--update=<update>]
+     * : Only skins with this update field: available, none or unavailable.
+     *
      * [--limit=<n>]
      * : List at most this many skins.
      *
@@ -149,7 +153,8 @@ class Skin extends Command
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: name, status, version, default, skins, path (the skin's
-     * directory). Default: name, status, version, default.
+     * directory), update and update_version (see `mw skin update`, which they ask mediawiki.org
+     * for). Default: name, status, version, default.
      *
      * [--field=<field>]
      * : Prints only the value of this field.
@@ -159,6 +164,7 @@ class Skin extends Command
      *     mw skin list
      *     mw skin list --status=active --fields=name,skins
      *     mw skin list --format=json
+     *     mw skin list --update=available --fields=name,version,update_version
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -181,9 +187,59 @@ class Skin extends Command
                 'skins' => implode(', ', $skins),
             ];
         }
+        $rows = $this->installer()->withUpdates($rows, $assocArgs);
         // A wiki has a few skins at most, so they are cut here.
         $fields = ['name', 'status', 'version', 'default'];
         Formatter::items(array_slice($rows, 0, $limit), $assocArgs, $fields);
+    }
+
+    /**
+     * Updates skins installed from mediawiki.org to the newest download of their branch.
+     *
+     * mediawiki.org's downloads include a gitinfo.json with their commit. When the download for
+     * the branch has another commit, there is an update. Each skin with an update is replaced as
+     * `mw skin install --force` replaces it, after the same checks, and its old files go,
+     * including a vendor/ directory from composer install. A named skin without such a download,
+     * such as a git checkout, is refused; git pull updates a checkout. Warns about skins that may
+     * need `mw core update-db`.
+     *
+     * ## OPTIONS
+     *
+     * [<skin>...]
+     * : Directory names of installed skins.
+     *
+     * [--all]
+     * : Update every installed skin that has an update.
+     *
+     * [--branch=<branch>]
+     * : The branch to compare with and download, e.g. master. Default: the branch `mw skin
+     * install --branch` downloaded, or else the branch of the installed MediaWiki.
+     *
+     * [--dry-run]
+     * : List the updates without installing them.
+     *
+     * [--format=<format>]
+     * : Format of the --dry-run list: table, json, csv, yaml, ids or count.
+     *
+     * ## EXAMPLES
+     *
+     *     mw skin update --all --dry-run
+     *     mw skin update --all
+     *     mw skin update Vector
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function update(array $args, array $assocArgs): void
+    {
+        $all = !empty($assocArgs['all']);
+        $args === [] && !$all && Runner::error('Name a skin, or use --all.');
+        $branch = isset($assocArgs['branch']) ? (string) $assocArgs['branch'] : null;
+        $dryRun = !empty($assocArgs['dry-run']);
+        $installer = $this->installer();
+        $rows = $installer->update(array_values($args), $all, $branch, $dryRun, MW_CONFIG_FILE);
+        $fields = ['name', 'version', 'update_version'];
+        $dryRun && Formatter::items($rows, $assocArgs, $fields);
     }
 
     /**
@@ -200,11 +256,13 @@ class Skin extends Command
 
     private function installer(): ExtensionInstaller
     {
-        $directory = (string) $this->services()->getMainConfig()->get(MainConfigNames::StyleDirectory);
+        $config = $this->services()->getMainConfig();
+        $directory = (string) $config->get(MainConfigNames::StyleDirectory);
         return ExtensionInstaller::skins(
             new Download($this->services()->getHttpRequestFactory(), $this->statusText(...), true),
             $this->services()->getExtensionRegistry(),
-            $directory
+            $directory,
+            (string) $config->get(MainConfigNames::TmpDirectory)
         );
     }
 }

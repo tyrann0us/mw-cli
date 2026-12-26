@@ -24,35 +24,41 @@ final class ExtensionInstaller
     private const URL = '#^(git@|[a-z][a-z0-9+.-]*://)#i';
     // Only explicit paths count, so a name never means a directory by that name.
     private const PATH = '#^\.{0,2}/#';
+    // The values of the update field of `mw extension list` and `mw skin list`.
+    private const UPDATES = ['available', 'none', 'unavailable'];
 
     /**
      * @param bool $skins Skins (skin.json, wfLoadSkin) rather than extensions.
      * @param string $directory Where they are installed.
+     * @param string $tmpDirectory $wgTmpDirectory, for the answers of mediawiki.org's API.
      */
     private function __construct(
         private readonly Download $download,
         private readonly ExtensionRegistry $registry,
         private readonly bool $skins,
-        private readonly string $directory
+        private readonly string $directory,
+        private readonly string $tmpDirectory
     ) {
     }
 
     public static function extensions(
         Download $download,
         ExtensionRegistry $registry,
-        string $directory
+        string $directory,
+        string $tmpDirectory
     ): self {
 
-        return new self($download, $registry, false, $directory);
+        return new self($download, $registry, false, $directory, $tmpDirectory);
     }
 
     public static function skins(
         Download $download,
         ExtensionRegistry $registry,
-        string $directory
+        string $directory,
+        string $tmpDirectory
     ): self {
 
-        return new self($download, $registry, true, $directory);
+        return new self($download, $registry, true, $directory, $tmpDirectory);
     }
 
     /**
@@ -63,6 +69,9 @@ final class ExtensionInstaller
      * one is moved into the directory.
      *
      * @param string[] $sources Names, archives (files or URLs), git URLs and directories.
+     * @param bool $isUpdate Whether it updates installed ones, for the messages.
+     * @param array<string,string> $pinned Names with the branch they were installed from, which
+     * they keep instead of following MediaWiki's.
      */
     public function install(
         array $sources,
@@ -70,7 +79,9 @@ final class ExtensionInstaller
         bool $force,
         bool $activate,
         bool $withDependencies,
-        string $settings
+        string $settings,
+        bool $isUpdate = false,
+        array $pinned = []
     ): void {
 
         $sources = array_values(array_unique($sources));
@@ -84,7 +95,8 @@ final class ExtensionInstaller
         @mkdir($staging, 0755) || Runner::error("Can't create '$staging'.");
         $moves = [];
         try {
-            $manifests = $this->stageNames($names, $release, $staging);
+            $pinned = self::pins($names, $branch, $pinned);
+            $manifests = $this->stageNames($names, $release, $staging, $isUpdate, $pinned);
             foreach (array_diff($sources, $names) as $source) {
                 Runner::progress("Installing {$this->kind()} from '$source'.");
                 [$name, $manifest] = $this->stage($source, null, $branch, $staging);
@@ -115,7 +127,8 @@ final class ExtensionInstaller
         }
         $activate && $this->reportActivated($all);
         $count = count($manifests);
-        Runner::success("Installed $count of $count {$this->kind()}s.");
+        $done = $isUpdate ? 'Updated' : 'Installed';
+        Runner::success("$done $count of $count {$this->kind()}s.");
         $this->warnAboutRest($manifests, $live);
         foreach ($moves as [, $old]) {
             Package::removeDir($old);
@@ -198,6 +211,166 @@ final class ExtensionInstaller
         $names = $all ? $this->installedNames(true) : $names;
         $this->isDone($all, $names, "No {$this->kind()} is active.")
             || $this->deactivateNames($names, $settings, $defaultSkin);
+    }
+
+    /**
+     * Updates installed ones whose download on mediawiki.org for their branch has another
+     * commit, as an install with --force does, and returns them, or with $dryRun only returns
+     * them. With $all, every installed one that has an update; the names given must all have a
+     * download.
+     *
+     * @param list<string> $names Directory names.
+     * @return list<array{name:string,version:?string,update_version:string,branch:string}>
+     */
+    public function update(
+        array $names,
+        bool $all,
+        ?string $branch,
+        bool $dryRun,
+        string $settings
+    ): array {
+
+        $manifests = $this->installed($all ? $this->installedNames(null) : $names);
+        $kind = $this->kind();
+        $dirs = [];
+        foreach (array_keys($manifests) as $name) {
+            $dirs[$name] = "$this->directory/$name";
+        }
+        $rows = [];
+        $pins = [];
+        foreach ($this->updates($dirs, $branch) as $name => [$update, $from, $pinned]) {
+            $pinned && $pins[$name] = $from;
+            $all || $update !== null || Runner::error(
+                ucfirst($kind) . " '$name' can't be updated: it wasn't installed from "
+                . "mediawiki.org, or mediawiki.org has no download of it for $from."
+            );
+            // A list for --dry-run has no other lines, so --format=json stays JSON.
+            $current = $update === '' && !$all && !$dryRun;
+            $current && Runner::success(ucfirst($kind) . " '$name' is up to date.");
+            $version = $manifests[$name]['version'] ?? null;
+            $update === null || $update === '' || $rows[] = [
+                'name' => $name,
+                'version' => is_scalar($version) ? (string) $version : null,
+                'update_version' => $update,
+                'branch' => $from,
+            ];
+        }
+        $all && !$dryRun && $rows === [] && Runner::success("All {$kind}s are up to date.");
+        // One install, so that everything is checked before the first one is replaced.
+        $dryRun || $rows === [] || $this->install(
+            array_column($rows, 'name'),
+            $branch,
+            true,
+            false,
+            false,
+            $settings,
+            true,
+            $pins
+        );
+        return $rows;
+    }
+
+    /**
+     * Adds the fields update (available, none or unavailable) and update_version to the rows of
+     * `mw extension list` or `mw skin list` if --fields, --field or --update asks for them, and
+     * keeps those with the --update given. Asks mediawiki.org only then. One loaded from outside
+     * the directory has no update mw can install.
+     *
+     * @param list<array<string,mixed>> $rows
+     * @param array<string,string|bool> $assocArgs
+     * @return list<array<string,mixed>>
+     */
+    public function withUpdates(array $rows, array $assocArgs): array
+    {
+        $filter = $assocArgs['update'] ?? null;
+        $fields = ($assocArgs['fields'] ?? '') . ',' . ($assocArgs['field'] ?? '');
+        $asked = $filter !== null || preg_match('/(^|,)\s*update/', (string) $fields) === 1;
+        if (!$asked) {
+            return $rows;
+        }
+        $filter === null || in_array($filter, self::UPDATES, true) || Runner::error(
+            "Invalid --update '$filter'. Use one of: " . implode(', ', self::UPDATES) . '.'
+        );
+        $directory = realpath($this->directory);
+        $dirs = [];
+        foreach ($rows as $i => $row) {
+            $dir = (string) $row['path'];
+            $inside = $directory !== false && realpath(dirname($dir)) === $directory;
+            $inside && $dirs[$i] = $dir;
+        }
+        $updates = $this->updates($dirs, null);
+        foreach ($rows as $i => $row) {
+            $update = $updates[$i][0] ?? null;
+            $row['update'] = match ($update) {
+                null => 'unavailable',
+                '' => 'none',
+                default => 'available',
+            };
+            $row['update_version'] = $update === '' ? null : $update;
+            $rows[$i] = $row;
+        }
+        $keep = static fn (array $row): bool => $filter === null || $row['update'] === $filter;
+        return array_values(array_filter($rows, $keep));
+    }
+
+    /**
+     * For each directory, by the same key: the commit of mediawiki.org's download if the
+     * installed one has another, '' if it has the same, or null if mw can't tell; the branch;
+     * and whether that is a recorded one (see installedCommit()). The download's file name ends
+     * with the commit's first seven characters, as in Cite-REL1_43-96c3f92.tar.gz.
+     *
+     * @param array<array-key,string> $dirs
+     * @return array<array-key,array{0:?string,1:string,2:bool}>
+     */
+    private function updates(array $dirs, ?string $branch): array
+    {
+        $installed = [];
+        $names = [];
+        foreach ($dirs as $key => $dir) {
+            $installed[$key] = self::installedCommit($dir, $branch);
+            $installed[$key][0] === '' || $names[] = basename($dir);
+        }
+        $found = $this->distBranches(array_values(array_unique($names)));
+        $keys = array_map('array_keys', array_filter($found, 'is_array'));
+        $offered = array_merge([], ...array_values($keys));
+        $unknown = $branch !== null && $found !== [] && !in_array($branch, $offered, true);
+        $unknown && Runner::error("mediawiki.org has no downloads for $branch.");
+        $updates = [];
+        foreach ($installed as $key => [$commit, $from, $pinned]) {
+            $url = $found[basename($dirs[$key])][$from] ?? null;
+            $commit7 = '/-([0-9a-f]{7,40})\.tar\.gz$/';
+            $new = is_string($url) && preg_match($commit7, $url, $match) === 1 ? $match[1] : null;
+            $known = $commit !== '' && $new !== null;
+            $update = $known ? (str_starts_with($commit, $new) ? '' : $new) : null;
+            $updates[$key] = [$update, $from, $pinned];
+        }
+        return $updates;
+    }
+
+    /**
+     * The commit in the gitinfo.json of $dir, or '' if it isn't a download of mediawiki.org;
+     * the branch to compare it with; and whether that is the one mw recorded at the install.
+     * Only a gitinfo.json from mediawiki.org has its repository on Wikimedia's Gerrit as its
+     * remoteURL, and a git checkout, a submodule among them, has its own way to update: git
+     * pull. mw records only a branch other than MediaWiki's (see stageNames()); the others
+     * follow MediaWiki's branch, so that they move along with an upgrade of MediaWiki.
+     *
+     * @return array{0:string,1:string,2:bool}
+     */
+    private static function installedCommit(string $dir, ?string $branch): array
+    {
+        $info = json_decode((string) @file_get_contents("$dir/gitinfo.json"), true);
+        // A link may be shared with other wikis, which an update would part from it.
+        $checkout = file_exists("$dir/.git") || is_link("$dir/.git") || is_link($dir);
+        $info = is_array($info) && !$checkout ? $info : [];
+        $repository = '#^https://gerrit(-replica)?\.wikimedia\.org/r/mediawiki/(extensions|skins)/'
+            . preg_quote(basename($dir), '#') . '(\.git)?$#D';
+        $ours = preg_match($repository, (string) ($info['remoteURL'] ?? '')) === 1;
+        // mediawiki.org's own gitinfo.json has the commit as its branch.
+        $own = trim((string) ($info['branch'] ?? ''));
+        $pinned = $branch === null && preg_match('/^(REL\d+_\d+|master)$/D', $own) === 1;
+        $from = $branch ?? ($pinned ? $own : self::defaultBranch());
+        return [$ours ? trim((string) ($info['headSHA1'] ?? '')) : '', $from, $pinned];
     }
 
     /**
@@ -307,11 +480,12 @@ final class ExtensionInstaller
     }
 
     /**
-     * The installed ones that are, or aren't, active, by directory name.
+     * The installed ones that are, or aren't, active, or with null all of them, by directory
+     * name.
      *
      * @return list<string>
      */
-    private function installedNames(bool $active): array
+    private function installedNames(?bool $active): array
     {
         $file = $this->skins ? 'skin.json' : 'extension.json';
         $names = [];
@@ -329,7 +503,7 @@ final class ExtensionInstaller
                 continue;
             }
             $loaded = $active ? $this->isLoadedFrom($name) : $this->isLoaded($name, $manifest);
-            $loaded === $active && $names[] = $name;
+            ($active === null || $loaded === $active) && $names[] = $name;
         }
         return $names;
     }
@@ -588,37 +762,29 @@ final class ExtensionInstaller
      *
      * @param list<string> $names
      * @return array<string,string>
+     * @param array<string,string> $pinned Names with a branch of their own.
      */
-    private function downloads(array $names, string $branch, string $staging): array
-    {
+    private function downloads(
+        array $names,
+        string $branch,
+        string $staging,
+        array $pinned = []
+    ): array {
+
         $kind = $this->kind();
-        $found = [];
-        // The API takes 50 names at a time and drops the rest.
-        foreach (array_chunk($names, 50) as $chunk) {
-            $query = http_build_query([
-                'action' => 'query',
-                'list' => 'extdistbranches',
-                ($this->skins ? 'edbskins' : 'edbexts') => implode('|', $chunk),
-                'format' => 'json',
-                'formatversion' => 2,
-            ]);
-            $file = "$staging/api.json";
-            $this->fetch(self::API . "?$query", $file, 25);
-            $json = json_decode((string) file_get_contents($file), true);
-            is_array($json) || Runner::error("Can't look up the downloads at mediawiki.org.");
-            $found += (array) ($json['query']['extdistbranches'][$kind . 's'] ?? []);
-        }
+        $found = $this->distBranches($names, $staging);
         $urls = [];
         foreach ($names as $name) {
             // Unknown names come back only as a warning.
             $branches = $found[$name] ?? null;
             is_array($branches) || Runner::error("Unknown $kind '$name'.");
             unset($branches['source']);
-            $url = $branches[$branch] ?? null;
+            $from = $pinned[$name] ?? $branch;
+            $url = $branches[$from] ?? null;
             if (!is_string($url)) {
                 $available = implode(', ', array_keys($branches));
                 Runner::error(
-                    ucfirst($kind) . " '$name' has no download for $branch. "
+                    ucfirst($kind) . " '$name' has no download for $from. "
                     . "Use --branch with one of: $available."
                 );
             }
@@ -630,19 +796,88 @@ final class ExtensionInstaller
     }
 
     /**
+     * The download URLs on mediawiki.org of the names that it knows, by name and branch.
+     *
+     * @param list<string> $names
+     * @param ?string $dir Where the answer goes for a moment; by default $wgTmpDirectory.
+     * @return array<mixed>
+     */
+    private function distBranches(array $names, ?string $dir = null): array
+    {
+        $found = [];
+        // The API takes 50 names at a time and drops the rest.
+        foreach (array_chunk($names, 50) as $chunk) {
+            $query = http_build_query([
+                'action' => 'query',
+                'list' => 'extdistbranches',
+                ($this->skins ? 'edbskins' : 'edbexts') => implode('|', $chunk),
+                'format' => 'json',
+                'formatversion' => 2,
+            ]);
+            $random = bin2hex(random_bytes(8));
+            $file = ($dir ?? $this->tmpDirectory) . "/mw-cli-api-$random.json";
+            try {
+                $this->fetch(self::API . "?$query", $file, 25);
+                $json = json_decode((string) file_get_contents($file), true);
+            } finally {
+                is_file($file) && unlink($file);
+            }
+            is_array($json) || Runner::error("Can't look up the downloads at mediawiki.org.");
+            $found += (array) ($json['query']['extdistbranches'][$this->kind() . 's'] ?? []);
+        }
+        return $found;
+    }
+
+    /**
      * Stages the named ones from mediawiki.org and returns their manifests by name.
      *
      * @param list<string> $names
      * @return array<string,array<string,mixed>>
+     * @param array<string,string> $pinned Names with a branch of their own.
      */
-    private function stageNames(array $names, string $branch, string $staging): array
-    {
+    private function stageNames(
+        array $names,
+        string $branch,
+        string $staging,
+        bool $isUpdate = false,
+        array $pinned = []
+    ): array {
+
         $manifests = [];
-        foreach ($names === [] ? [] : $this->downloads($names, $branch, $staging) as $name => $url) {
-            Runner::progress("Installing {$this->kind()} '$name' ($branch).");
+        foreach ($names === [] ? [] : $this->downloads($names, $branch, $staging, $pinned) as $name => $url) {
+            $from = $pinned[$name] ?? $branch;
+            $doing = $isUpdate ? 'Updating' : 'Installing';
+            Runner::progress("$doing {$this->kind()} '$name' ($from).");
             $manifests[$name] = $this->stage($url, $name, null, $staging)[1];
+            // MediaWiki's branch isn't recorded, so that it moves along with an upgrade.
+            $from === self::defaultBranch()
+                || self::recordBranch("$staging/new/$name/gitinfo.json", $from);
         }
         return $manifests;
+    }
+
+    /**
+     * The names to download from another branch than MediaWiki's: all of them with --branch,
+     * or else those in $pinned, which `mw extension update` keeps on their recorded branch.
+     *
+     * @param list<string> $names
+     * @param array<string,string> $pinned
+     * @return array<string,string>
+     */
+    private static function pins(array $names, ?string $branch, array $pinned): array
+    {
+        return $branch === null ? $pinned : array_fill_keys($names, $branch);
+    }
+
+    /**
+     * Writes the branch a download came from into its gitinfo.json, where mediawiki.org puts the
+     * commit, so that `mw extension update` keeps it on that branch. MediaWiki shows
+     * only the commit and its date of an extension.
+     */
+    private static function recordBranch(string $file, string $branch): void
+    {
+        $info = json_decode((string) @file_get_contents($file), true);
+        is_array($info) && file_put_contents($file, json_encode(['branch' => $branch] + $info));
     }
 
     /**
