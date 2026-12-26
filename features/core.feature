@@ -229,3 +229,128 @@ Feature: Maintain the MediaWiki installation
       """
       Error: Can't create '/proc/.mw/cache'.
       """
+
+  # tests/docker/test-download runs mw from a test phar against a local server with stand-in
+  # releases: 1.42.9 and 1.43.99 are listed as supported, 1.43.98 is only downloadable.
+  Scenario: The newest release, the newest of a branch or a given release is downloaded
+    When I run "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download"
+    Then STDOUT should be:
+      """
+      Downloading MediaWiki 1.43.99...
+      Success: Downloaded MediaWiki 1.43.99 to '/tmp/mw-cli-download'.
+      """
+    And STDERR should contain:
+      """
+      Warning: gpgv isn't installed, so the signature of MediaWiki 1.43.99 isn't checked.
+      """
+    When I run "cat /tmp/mw-cli-download/includes/Defines.php"
+    Then STDOUT should contain:
+      """
+      'MW_VERSION', '1.43.99'
+      """
+    When I try "mw --path=/tmp/mw-cli-download core download"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/mw-cli-download' isn't empty. Use --force to unpack into it anyway.
+      """
+    # A link at a file is replaced, not followed. A link, a file or a folder in the way stops the
+    # download before it writes anything.
+    When I run "echo victim > /tmp/mw-cli-download-victim && ln -sf /tmp/mw-cli-download-victim /tmp/mw-cli-download/index.php && mv /tmp/mw-cli-download/includes /tmp/mw-cli-download-includes && ln -s /tmp/mw-cli-download-includes /tmp/mw-cli-download/includes"
+    And I try "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download --force"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/mw-cli-download/includes' is a symbolic link. Remove it first.
+      """
+    When I run "test -L /tmp/mw-cli-download/index.php && unlink /tmp/mw-cli-download/includes && touch /tmp/mw-cli-download/includes"
+    And I try "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download --force"
+    Then STDERR should contain:
+      """
+      Error: '/tmp/mw-cli-download/includes' isn't a directory.
+      """
+    When I run "unlink /tmp/mw-cli-download/includes && mv /tmp/mw-cli-download-includes /tmp/mw-cli-download/includes && unlink /tmp/mw-cli-download/includes/Defines.php && mkdir /tmp/mw-cli-download/includes/Defines.php"
+    And I try "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download --force"
+    Then STDERR should contain:
+      """
+      Error: '/tmp/mw-cli-download/includes/Defines.php' is a directory.
+      """
+    When I run "rmdir /tmp/mw-cli-download/includes/Defines.php && sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download --force"
+    And I run "cat /tmp/mw-cli-download-victim && test ! -L /tmp/mw-cli-download/index.php && ls -A /tmp/mw-cli-download"
+    Then STDOUT should be:
+      """
+      victim
+      includes
+      index.php
+      """
+    When I run "echo mine > /tmp/mw-cli-download/LocalSettings.php"
+    And I try "mw --path=/tmp/mw-cli-download core download --force"
+    Then STDERR should contain:
+      """
+      Error: '/tmp/mw-cli-download' holds a wiki. Use mw core update to update it.
+      """
+    When I run "echo changed > /tmp/mw-cli-download/index.php && mv /tmp/mw-cli-download/LocalSettings.php /tmp/mw-cli-download/notes.txt"
+    And I run "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download --version=1.42 --force"
+    Then STDOUT should contain:
+      """
+      Success: Downloaded MediaWiki 1.42.9 to '/tmp/mw-cli-download'.
+      """
+    When I run "cat /tmp/mw-cli-download/index.php /tmp/mw-cli-download/notes.txt"
+    Then STDOUT should be:
+      """
+      <?php
+      mine
+      """
+    When I run "cd /tmp && mkdir mw-cli-download-here && cd mw-cli-download-here && sh /mw-cli/tests/docker/test-download ok core download --version=1.43.98"
+    Then STDOUT should contain:
+      """
+      Success: Downloaded MediaWiki 1.43.98 to '/tmp/mw-cli-download-here'.
+      """
+    # The path in mw.ini names a wiki, not where to download.
+    When I run "mkdir -p /tmp/mw-cli-download-cfg/here && printf 'path = /var/www/html\n' > /tmp/mw-cli-download-cfg/mw.ini && cd /tmp/mw-cli-download-cfg/here && sh /mw-cli/tests/docker/test-download ok core download"
+    Then STDOUT should contain:
+      """
+      Success: Downloaded MediaWiki 1.43.99 to '/tmp/mw-cli-download-cfg/here'.
+      """
+    When I try "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download-other core download --version=1.9"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: MediaWiki 1.9 isn't a supported branch. Supported: 1.42, 1.43.
+      """
+    When I try "mw --path=/etc/hostname core download"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/etc/hostname' isn't a directory.
+      """
+    When I try "sh /mw-cli/tests/docker/test-download ok --path=/proc/mw-cli-download core download"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't create '/proc/mw-cli-download'.
+      """
+
+  Scenario Outline: A failed download is reported
+    When I try "sh /mw-cli/tests/docker/test-download <case> --path=/tmp/mw-cli-download core download"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      <error>
+      """
+
+    Examples:
+      | case     | error                                                                                                  |
+      | down     | Error: Can't look up the MediaWiki releases: Can't download it: can't connect to localhost.           |
+      | empty    | Error: Can't read the MediaWiki releases from mediawiki.org.                                           |
+      | insecure | Error: Can't download MediaWiki 1.43.99: Can't download it: it redirects to 'http://localhost/', which isn't secure. |
+      | loop     | Error: Can't download MediaWiki 1.43.99: Can't download it: it redirects too often, or nowhere.        |
+      | gone     | Error: Can't download MediaWiki 1.43.99: Can't download it: the server answered with HTTP status 404.  |
+      | short    | Error: Can't download MediaWiki 1.43.99: Can't download it: the connection ended early.                |
+
+  Scenario: A redirect to the release is followed
+    When I run "sh /mw-cli/tests/docker/test-download redirect --path=/tmp/mw-cli-download core download"
+    Then STDOUT should contain:
+      """
+      Success: Downloaded MediaWiki 1.43.99 to '/tmp/mw-cli-download'.
+      """

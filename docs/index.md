@@ -75,7 +75,7 @@ keep = 5
 - PHP 8.1 or later on the host that runs MediaWiki.
 - MediaWiki 1.43 or later.
 - Composer on the host, only for `mw cli package`, and git for packages from git repositories.
-- gpgv on the host, only for checking the signature of the release in `mw core verify-checksums` and `mw core update`.
+- gpgv on the host, only for checking the signature of the release in `mw core download`, `mw core verify-checksums` and `mw core update`.
 - mysqldump on the host, only for the database backup of `mw core update` on MySQL or MariaDB.
 - The AbuseFilter extension, only for `mw abusefilter`.
 - The Cargo extension, only for `mw cargo`.

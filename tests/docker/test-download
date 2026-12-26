@@ -1,0 +1,65 @@
+#!/bin/sh
+# Runs mw from a test phar whose release URLs point at a local HTTPS server, for
+# `mw core download`, which needs no wiki and so can't use the test wiki's MW_CLI_TEST_EXTDIST.
+# Usage: test-download <case> <mw arguments>...
+# The server lists the releases 1.42.9 and 1.43.99 and serves those and 1.43.98, unsigned: mw runs
+# without gpgv, with only PHP's directory on the PATH. Cases change one response:
+# down (no server), redirect, insecure (redirect to http), loop (endless redirect),
+# gone (HTTP 404), short (a body shorter than its Content-Length), empty (a release list
+# without releases).
+set -eu
+case=$1
+shift
+start=$PWD
+dir=$(mktemp -d)
+trap 'if [ -n "${server:-}" ]; then kill "$server"; fi; rm -rf "$dir"' EXIT
+cd "$dir"
+base=https://localhost:18443
+php -d phar.readonly=0 /mw-cli/tools/build-phar.php mw.phar 0.0.0 >/dev/null
+# The release list's URL continues with its query on the next line; a # turns that into a
+# fragment, which isn't sent. Line numbers stay as in the checkout, for coverage.
+php -d phar.readonly=0 -- mw.phar "$base" <<'PHP'
+<?php
+$phar = new Phar($argv[1]);
+$phar['src/Release.php'] = str_replace(
+    ['https://releases.wikimedia.org/mediawiki/', 'https://www.mediawiki.org/w/api.php?action=query&prop=revisions'],
+    ["$argv[2]/releases/", "$argv[2]/versions#"],
+    $phar['src/Release.php']->getContent()
+);
+PHP
+openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -keyout key.pem -out cert.pem 2>/dev/null
+
+# OpenSSL's -HTTP mode serves files that hold the whole response, headers included.
+mkdir -p public/releases/1.42 public/releases/1.43
+ok() { printf 'HTTP/1.1 200 OK\r\n\r\n'; }
+for version in 1.42.9 1.43.98 1.43.99; do
+    mkdir -p "src/mediawiki-$version/includes"
+    echo '<?php' > "src/mediawiki-$version/index.php"
+    echo "<?php define( 'MW_VERSION', '$version' );" > "src/mediawiki-$version/includes/Defines.php"
+    branch=${version%.*}
+    { ok; tar -czf - -C src "mediawiki-$version"; } > "public/releases/$branch/mediawiki-$version.tar.gz"
+    { ok; printf none; } > "public/releases/$branch/mediawiki-$version.tar.gz.sig"
+done
+lua='releases[\"1.42.9\"] = \"2026-01-01\"\nreleases[\"1.43.99\"] = \"2026-02-01\"'
+[ "$case" = empty ] && lua='return {}'
+{ ok; printf '{"query":{"pages":[{"revisions":[{"slots":{"main":{"content":"%s"}}}]}]}}' "$lua"; } > public/versions
+tarball=public/releases/1.43/mediawiki-1.43.99.tar.gz
+case "$case" in
+    redirect)
+        mv "$tarball" public/archive
+        printf 'HTTP/1.1 302 Found\r\nLocation: /archive\r\n\r\n' > "$tarball" ;;
+    insecure) printf 'HTTP/1.1 302 Found\r\nLocation: http://localhost/\r\n\r\n' > "$tarball" ;;
+    loop) printf 'HTTP/1.1 302 Found\r\nLocation: %s/releases/1.43/mediawiki-1.43.99.tar.gz\r\n\r\n' "$base" > "$tarball" ;;
+    gone) printf 'HTTP/1.1 404 Not Found\r\n\r\n' > "$tarball" ;;
+    short) printf 'HTTP/1.1 200 OK\r\nContent-Length: 99999\r\n\r\ncut' > "$tarball" ;;
+esac
+if [ "$case" != down ]; then
+    (cd public && exec openssl s_server -quiet -accept 127.0.0.1:18443 -cert ../cert.pem -key ../key.pem -HTTP) &
+    server=$!
+    curl --retry 5 --retry-connrefused --cacert cert.pem -s "$base/versions" >/dev/null
+fi
+# From the directory the script was called in, with a home of its own, so the cache starts empty.
+php=$(command -v php)
+cd "$start"
+HOME=$dir PATH=$(dirname "$php") php -d pcov.directory=phar:// \
+    -d openssl.cafile="$dir/cert.pem" "$dir/mw.phar" "$@"
