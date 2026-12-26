@@ -1,0 +1,158 @@
+<?php
+
+namespace {
+    // Translate defines it while it loads.
+    define('TRANSLATE_FUZZY', '!!FUZZY!!');
+}
+
+namespace MediaWiki\Extension\Translate\FileFormatSupport {
+    class GettextFormat
+    {
+        public function __construct(\FileBasedMessageGroup $group)
+        {
+        }
+
+        public function setOfflineMode(bool $value): void
+        {
+        }
+
+        public function writeIntoVariable(\MediaWiki\Extension\Translate\MessageLoading\MessageCollection $collection): string
+        {
+        }
+
+        /**
+         * @return array{MESSAGES?: array<string,string>, EXTRA?: array{METADATA?: array<string,mixed>}}
+         */
+        public function readFromVariable(string $data): array
+        {
+        }
+    }
+
+    class GettextParseException extends \Exception
+    {
+    }
+}
+
+namespace MediaWiki\Extension\Translate\MessageGroupProcessing {
+    class MessageGroups
+    {
+        public static function getGroup(string $id): ?\MessageGroup
+        {
+        }
+
+        public static function isDynamic(\MessageGroup $group): bool
+        {
+        }
+    }
+}
+
+namespace MediaWiki\Extension\Translate\MessageLoading {
+    /**
+     * @implements \ArrayAccess<string, Message>
+     */
+    class MessageCollection implements \ArrayAccess
+    {
+        public function filter(string $type, bool $condition = true): void
+        {
+        }
+
+        public function loadTranslations(): void
+        {
+        }
+
+        /**
+         * @return array<string,\MediaWiki\Linker\LinkTarget>
+         */
+        public function keys(): array
+        {
+        }
+
+        public function offsetExists(mixed $offset): bool
+        {
+        }
+
+        public function offsetGet(mixed $offset): Message
+        {
+        }
+
+        public function offsetSet(mixed $offset, mixed $value): void
+        {
+        }
+
+        public function offsetUnset(mixed $offset): void
+        {
+        }
+    }
+
+    class Message
+    {
+        public function translation(): ?string
+        {
+        }
+
+        public function hasTag(string $tag): bool
+        {
+        }
+
+        /**
+         * @return mixed
+         */
+        public function getProperty(string $key)
+        {
+        }
+    }
+
+    class MessageHandle
+    {
+        public static function makeFuzzyString(string $text): string
+        {
+        }
+    }
+}
+
+namespace MediaWiki\Extension\Translate\Utilities {
+    class Utilities
+    {
+        /**
+         * @return array<string,string>
+         */
+        public static function getLanguageNames(?string $code): array
+        {
+        }
+    }
+}
+
+namespace {
+    interface MessageGroup
+    {
+        public function getId(): string;
+
+        public function getNamespace(): int;
+
+        public function getSourceLanguage(): string;
+
+        /**
+         * @return array<string,mixed>|null
+         */
+        public function getTranslatableLanguages(): ?array;
+
+        public function initCollection(string $code): \MediaWiki\Extension\Translate\MessageLoading\MessageCollection;
+    }
+
+    abstract class MessageGroupBase implements MessageGroup
+    {
+        /**
+         * @param array<string,mixed> $conf
+         */
+        public static function factory(array $conf): MessageGroup
+        {
+        }
+    }
+
+    abstract class FileBasedMessageGroup extends MessageGroupBase
+    {
+        public static function newFromMessageGroup(MessageGroup $group, string $targetPattern = ''): self
+        {
+        }
+    }
+}

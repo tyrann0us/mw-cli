@@ -20,6 +20,15 @@ if [ ! -f LocalSettings.php ]; then
 $wgDevelopmentWarnings = true;
 // An extension that refuses adding a user to the group MW_CLI_TEST_REFUSE_GROUP names.
 $wgHooks['UserAddGroup'][] = static fn ( $user, &$group ) => getenv( 'MW_CLI_TEST_REFUSE_GROUP' ) !== $group;
+// An extension that refuses saving the page whose title without namespace (DB key)
+// MW_CLI_TEST_REFUSE_EDIT names.
+$wgHooks['MultiContentSave'][] = static function ( $rendered, $user, $summary, $flags, $status ) {
+	if ( $rendered->getRevision()->getPage()->getDBkey() !== getenv( 'MW_CLI_TEST_REFUSE_EDIT' ) ) {
+		return true;
+	}
+	$status->fatal( 'hookaborted' );
+	return false;
+};
 // A temporary directory that may not exist, so MediaWiki can't create temporary files.
 if ( getenv( 'MW_CLI_TEST_TMP_DIRECTORY' ) ) {
 	$wgTmpDirectory = getenv( 'MW_CLI_TEST_TMP_DIRECTORY' );
@@ -130,6 +139,28 @@ if ( getenv( 'MW_CLI_TEST_OATHAUTH' ) ) {
 // Cargo too, for `mw cargo`. That scenario adds its tables with `mw maint update`.
 if ( getenv( 'MW_CLI_TEST_CARGO' ) ) {
 	wfLoadExtension( 'Cargo' );
+}
+// Translate too, for `mw translate`, with a message group 'mwcli' whose message keys are listed
+// on the page MediaWiki:Mwcli-messages, which the scenario creates.
+if ( getenv( 'MW_CLI_TEST_TRANSLATE' ) ) {
+	wfLoadExtension( 'UniversalLanguageSelector' );
+	wfLoadExtension( 'Translate' );
+	$wgTranslateDisabledTargetLanguages['*']['fr'] = 'French is translated elsewhere.';
+	$wgHooks['TranslatePostInitGroups'][] = static function ( array &$groups ) {
+		// Namespaced in newer Translate versions, which keep the global names as aliases.
+		$class = static fn ( $name ) => class_exists( "MediaWiki\\Extension\\Translate\\MessageGroups\\$name" )
+			? "MediaWiki\\Extension\\Translate\\MessageGroups\\$name"
+			: $name;
+		$wikiClass = $class( 'WikiMessageGroup' );
+		$group = new $wikiClass( 'mwcli', 'mwcli-messages' );
+		$group->setLabel( 'MW-CLI test messages' );
+		$groups['mwcli'] = $group;
+		// And an aggregate group of it.
+		$groups['mwcli-all'] = $class( 'MessageGroupBase' )::factory( [
+			'BASIC' => [ 'id' => 'mwcli-all', 'label' => 'All MW-CLI test messages', 'class' => $class( 'AggregateMessageGroup' ), 'namespace' => NS_MEDIAWIKI ],
+			'GROUPS' => [ 'mwcli' ],
+		] );
+	};
 }
 // For `mw extension install`, `mw skin install` and `mw core check-update`: requests to
 // mediawiki.org's API and to its downloads go to the test wiki's own web server instead, to
