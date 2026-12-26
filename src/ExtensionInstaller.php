@@ -169,12 +169,13 @@ final class ExtensionInstaller
             self::checkCore($name, $manifest);
             // Two directories of the same extension, such as a backup copy, would make
             // MediaWiki fail on every request for loading it twice.
-            $other = $registered[self::registeredName($name, $manifest)] ?? null;
+            $as = self::registeredName($name, $manifest);
+            $other = $registered[$as] ?? null;
             $other === null || Runner::error(
-                ucfirst($this->kind()) . "s '$other' and '$name' are the same, "
-                . "'" . self::registeredName($name, $manifest) . "'. Activate one of them."
+                ucfirst($this->kind()) . "s '$other' and '$name' are the same, '$as'. "
+                . 'Activate one of them.'
             );
-            $registered[self::registeredName($name, $manifest)] = $name;
+            $registered[$as] = $name;
         }
         $this->checkLive($new, [], '');
         $update = $this->settingsUpdate($new, $settings);

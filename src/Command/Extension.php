@@ -52,9 +52,8 @@ class Extension extends Command
      * Deactivates extensions: removes their wfLoadExtension() lines from LocalSettings.php.
      *
      * Fails if an active extension or skin requires one of them, or if LocalSettings.php loads
-     * one some other way, which mw can't change, or names it anywhere else. Files that
-     * LocalSettings.php includes aren't read. Their files and database
-     * tables stay.
+     * one some other way or names it anywhere else, which mw can't change. Files that
+     * LocalSettings.php includes aren't read. The extensions' files and database tables stay.
      *
      * ## OPTIONS
      *
@@ -75,8 +74,7 @@ class Extension extends Command
     {
         $all = !empty($assocArgs['all']);
         $args === [] && !$all && Runner::error('Name an extension, or use --all.');
-        $default = null;
-        $this->installer()->deactivate(array_values($args), $all, MW_CONFIG_FILE, $default);
+        $this->installer()->deactivate(array_values($args), $all, MW_CONFIG_FILE, null);
     }
 
     /**

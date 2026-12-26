@@ -52,10 +52,9 @@ class Skin extends Command
      * Deactivates skins: removes their wfLoadSkin() lines from LocalSettings.php.
      *
      * Fails if an active extension or skin requires one of them, or if LocalSettings.php loads
-     * one some other way, which mw can't change, or names it anywhere else. Files that
-     * LocalSettings.php includes aren't read. The skin of $wgDefaultSkin
-     * can't be deactivated; `mw config set DefaultSkin` changes it first. Their files and database
-     * tables stay.
+     * one some other way or names it anywhere else, which mw can't change. Files that
+     * LocalSettings.php includes aren't read. The skin of $wgDefaultSkin can't be deactivated;
+     * change it first with `mw config set DefaultSkin`. The skins' files stay.
      *
      * ## OPTIONS
      *
