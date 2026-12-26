@@ -125,14 +125,13 @@ class Export extends Command
         $names = [];
         foreach ($titles as $title) {
             $name = $title->getPrefixedText();
-            // A title from before a namespace or interwiki prefix of that name was added, say,
-            // would be read back as another page, so it is skipped like one that can't exist.
-            $again = $titleFactory->newFromText($name);
-            if (!$title->canExist() || $again === null || !$again->equals($title)) {
+            $fileName = PageFormat::fileName($title);
+            // Read back as import reads it: a title from before a namespace or interwiki prefix
+            // of that name was added, say, would be another page, or none.
+            if (!PageFormat::title($titleFactory, $fileName)?->equals($title)) {
                 Runner::warning("Skipped page '$name': its title isn't valid any more.");
                 continue;
             }
-            $fileName = PageFormat::fileName($title);
             // macOS and Windows don't tell such names apart, nor does git on them.
             $same = $names[mb_strtolower($fileName)] ?? null;
             $same === null || Runner::warning(
