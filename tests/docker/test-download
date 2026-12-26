@@ -31,18 +31,18 @@ openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=localhost -keyout key.pem -o
 
 # OpenSSL's -HTTP mode serves files that hold the whole response, headers included.
 mkdir -p public/releases/1.42 public/releases/1.43
-ok='HTTP/1.1 200 OK\r\n\r\n'
+ok() { printf 'HTTP/1.1 200 OK\r\n\r\n'; }
 for version in 1.42.9 1.43.98 1.43.99; do
     mkdir -p "src/mediawiki-$version/includes"
     echo '<?php' > "src/mediawiki-$version/index.php"
     echo "<?php define( 'MW_VERSION', '$version' );" > "src/mediawiki-$version/includes/Defines.php"
     branch=${version%.*}
-    { printf "$ok"; tar -czf - -C src "mediawiki-$version"; } > "public/releases/$branch/mediawiki-$version.tar.gz"
-    printf "${ok}none" > "public/releases/$branch/mediawiki-$version.tar.gz.sig"
+    { ok; tar -czf - -C src "mediawiki-$version"; } > "public/releases/$branch/mediawiki-$version.tar.gz"
+    { ok; printf none; } > "public/releases/$branch/mediawiki-$version.tar.gz.sig"
 done
 lua='releases[\"1.42.9\"] = \"2026-01-01\"\nreleases[\"1.43.99\"] = \"2026-02-01\"'
 [ "$case" = empty ] && lua='return {}'
-printf "$ok"'{"query":{"pages":[{"revisions":[{"slots":{"main":{"content":"%s"}}}]}]}}' "$lua" > public/versions
+{ ok; printf '{"query":{"pages":[{"revisions":[{"slots":{"main":{"content":"%s"}}}]}]}}' "$lua"; } > public/versions
 tarball=public/releases/1.43/mediawiki-1.43.99.tar.gz
 case "$case" in
     redirect)
