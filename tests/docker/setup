@@ -72,10 +72,45 @@ if ( getenv( 'MW_CLI_TEST_NO_CACHE_EPOCH' ) ) {
 if ( getenv( 'MW_CLI_TEST_READ_ONLY' ) ) {
 	$wgReadOnly = getenv( 'MW_CLI_TEST_READ_ONLY' );
 }
+// Settings `mw site check` reports: debug output for visitors (all of it, or the toolbar behind
+// a CDN, which MediaWiki leaves out) and no $wgSecretKey.
+$wgShowExceptionDetails = getenv( 'MW_CLI_TEST_DEBUG' ) === 'all';
+$wgShowDebug = $wgDebugComments = $wgShowExceptionDetails;
+$wgDebugToolbar = (bool)getenv( 'MW_CLI_TEST_DEBUG' );
+$wgUseCdn = getenv( 'MW_CLI_TEST_DEBUG' ) === 'cdn';
+if ( getenv( 'MW_CLI_TEST_NO_SECRET_KEY' ) ) {
+	$wgSecretKey = false;
+}
+// Logs for `mw site check`: the debug log where the variable says, one inside the wiki's
+// directory, one outside it, and one that isn't a file.
+if ( getenv( 'MW_CLI_TEST_DEBUG_LOG' ) ) {
+	$wgDebugLogFile = getenv( 'MW_CLI_TEST_DEBUG_LOG' );
+	$wgDBerrorLog = '/tmp/mw-cli-db-error.log';
+	$wgDebugLogGroups = [
+		'mwcli' => [ 'destination' => "$IP/images/mwcli.log" ],
+		'mwcli-udp' => 'udp://localhost:8420/mwcli',
+	];
+}
+// A wiki where anonymous visitors can neither edit nor create accounts.
+if ( getenv( 'MW_CLI_TEST_CLOSED' ) ) {
+	$wgGroupPermissions['*']['edit'] = $wgGroupPermissions['*']['createaccount'] = false;
+}
 // A database the wiki can't reach: no such SQLite directory or MariaDB server.
 if ( getenv( 'MW_CLI_TEST_DB_DOWN' ) ) {
 	$wgSQLiteDataDir = '/nonexistent';
 	$wgDBserver = 'nonexistent.invalid';
+	// On SQLite the job queue has a database of its own.
+	if ( isset( $wgJobTypeConf['default']['server'] ) ) {
+		$wgJobTypeConf['default']['server']['dbDirectory'] = '/nonexistent';
+	}
+}
+// Another upload directory, such as one `mw site check` can't read, and a cache directory
+// inside it.
+if ( getenv( 'MW_CLI_TEST_CACHE_DIRECTORY' ) ) {
+	$wgCacheDirectory = getenv( 'MW_CLI_TEST_CACHE_DIRECTORY' );
+}
+if ( getenv( 'MW_CLI_TEST_UPLOAD_DIRECTORY' ) ) {
+	$wgUploadDirectory = getenv( 'MW_CLI_TEST_UPLOAD_DIRECTORY' );
 }
 // UserMerge is loaded unless a scenario turns it off, or only its deletion, for `mw user delete
 // --reassign`.
@@ -144,6 +179,8 @@ fi
 if [ "$COVERAGE" = 1 ]; then
 	# The container runs as root; hand build/ to the owner of the checkout so the host can write the report.
 	mkdir -p /mw-cli/build/coverage && chown -R "$(stat -c %u:%g /mw-cli)" /mw-cli/build
+	# Scenarios that run mw as www-data write their coverage there too.
+	chmod 1777 /mw-cli/build/coverage
 	printf 'pcov.enabled=1\npcov.directory=/mw-cli\nauto_prepend_file=/mw-cli/tests/coverage/prepend.php\n' \
 		> /usr/local/etc/php/conf.d/zz-pcov.ini
 fi
