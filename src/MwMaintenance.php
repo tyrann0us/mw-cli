@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MwCli;
 
 use Closure;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Maintenance\Maintenance;
 use MediaWiki\Settings\SettingsBuilder;
 
@@ -17,6 +18,7 @@ class MwMaintenance extends Maintenance
     private static Runner $cli;
     private static int $code = 0;
     private static ?Closure $after = null;
+    private static bool $exceptionDetails = false;
 
     /**
      * Sets the runner that execute() hands control to. bootstrap.php calls it before setup.
@@ -60,13 +62,25 @@ class MwMaintenance extends Maintenance
     }
 
     /**
-     * As in maintenance/runJobs.php, so MediaWiki and extensions know that jobs run.
+     * $wgShowExceptionDetails as LocalSettings.php sets it for web requests. MediaWiki turns it
+     * on for every maintenance script, so the config has the overridden value.
+     */
+    public static function showsExceptionDetails(): bool
+    {
+        return self::$exceptionDetails;
+    }
+
+    /**
+     * As in maintenance/runJobs.php, so MediaWiki and extensions know that jobs run. Keeps
+     * $wgShowExceptionDetails before the parent overrides it.
      */
     public function finalSetup(SettingsBuilder $settingsBuilder): void
     {
         if (self::$cli->isJobRun()) {
             define('MEDIAWIKI_JOB_RUNNER', true);
         }
+        $config = $settingsBuilder->getConfig();
+        self::$exceptionDetails = (bool) $config->get(MainConfigNames::ShowExceptionDetails);
         parent::finalSetup($settingsBuilder);
     }
 

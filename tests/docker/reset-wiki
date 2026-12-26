@@ -22,4 +22,6 @@ if [ "$DB" = mariadb ]; then
 else
 	rm -rf /var/www/data
 	cp -a /var/www/data.snapshot /var/www/data
+	# The web server's user owns the database, as in a real install, so scenarios can run mw as it.
+	chown -R www-data:www-data /var/www/data
 fi
