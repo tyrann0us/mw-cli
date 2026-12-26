@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
-use Countable;
 use Generator;
 use IteratorAggregate;
 use MediaWiki\Category\Category;
@@ -537,7 +536,7 @@ class Page extends Command
         $result = $result instanceof StatusValue ? $result->getValue() : $result;
         // A result set, whose interface has another name from MediaWiki 1.44 on, or null if the
         // engine doesn't search this way, as CirrusSearch doesn't by title.
-        if (!$result instanceof IteratorAggregate || !$result instanceof Countable) {
+        if (!$result instanceof IteratorAggregate) {
             return null;
         }
         $ids = [];
