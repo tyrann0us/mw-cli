@@ -12,10 +12,10 @@ use MediaWiki\Linker\LinksMigration;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Page\PageSelectQueryBuilder;
 use MediaWiki\Page\UndeletePage;
-use MediaWiki\Revision\RevisionAccessException;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
+use MwCli\CategoryLinks;
 use MwCli\Command;
 use MwCli\Format;
 use MwCli\Formatter;
@@ -622,7 +622,7 @@ class Page extends Command
     {
         [$title, $text, $latest] = $this->wikitextPage(array_shift($args));
         $name = $title->getPrefixedText();
-        $before = $this->categoriesOf($title, $text);
+        $before = (new CategoryLinks($this->services()))->categories($title, $text);
         $added = [];
         foreach ($this->categories($args) as $key => $category) {
             if (isset($before[$key])) {
@@ -632,7 +632,7 @@ class Page extends Command
             $added[$key] = $category;
             $text = rtrim($text) . "\n[[{$category->getPrefixedText()}]]";
         }
-        $after = $added ? $this->categoriesOf($title, $text) : [];
+        $after = $added ? (new CategoryLinks($this->services()))->categories($title, $text) : [];
         foreach (array_diff_key($added, $after) as $category) {
             Runner::error("A link to category '{$category->getText()}' at the end of page '$name'"
                 . " would have no effect: the text ends in a comment or <includeonly> tag.");
@@ -722,20 +722,20 @@ class Page extends Command
         [$title, $text, $latest] = $this->wikitextPage(array_shift($args));
         $name = $title->getPrefixedText();
         $targets = $this->categories($args);
-        $before = $this->categoriesOf($title, $text);
+        $before = (new CategoryLinks($this->services()))->categories($title, $text);
         $removed = [];
-        $text = $this->replaceCategoryLinks(
+        $text = (new CategoryLinks($this->services()))->replace(
             $text,
             // Only categories MediaWiki counts, so not a redirect's target or a link in an
             // extension tag.
-            static function (string $key) use ($targets, $before, &$removed): bool {
+            static function (string $key) use ($targets, $before, &$removed): ?string {
                 $remove = isset($targets[$key], $before[$key]);
                 $remove && $removed[$key] = $targets[$key];
-                return $remove;
+                return $remove ? '' : null;
             }
         );
         // The page can stay in a category through a template or a link this can't read.
-        $after = $removed ? $this->categoriesOf($title, $text) : $before;
+        $after = $removed ? (new CategoryLinks($this->services()))->categories($title, $text) : $before;
         foreach ($targets as $key => $category) {
             $label = $category->getText();
             isset($after[$key]) && Runner::warning("Page '$name' stays in category '$label',"
@@ -1138,56 +1138,10 @@ class Page extends Command
     private function wikitextPage(?string $name): array
     {
         $title = $this->title((string) $name);
-        $page = $this->services()->getWikiPageFactory()->newFromTitle($title);
-        $page->loadPageData(IDBAccessObject::READ_LATEST);
-        $page->exists() || $this->missing($title);
-        $name = $title->getPrefixedText();
-        // The model from the page table, so one that isn't installed any more ends here.
-        $page->getContentModel() === CONTENT_MODEL_WIKITEXT
-            || Runner::error("Page '$name' isn't wikitext.");
-        try {
-            $text = (string) $page->getContent(RevisionRecord::RAW)?->serialize();
-        } catch (RevisionAccessException) {
-            Runner::error("The text of page '$name' can't be read.");
-        }
-        return [$title, $text, $page->getLatest()];
-    }
-
-    /**
-     * Calls $remove with the DB key of each category link in the wikitext, and returns the text
-     * without the links it returns true for; a line that held only such links goes, too.
-     *
-     * Links in comments and in nowiki, pre, syntaxhighlight, source and includeonly tags are
-     * skipped: they don't put this page in the category. Nor does a link that starts with a
-     * colon, as in [[:Category:Fruit]], which links to the category page.
-     *
-     * @param callable(string): bool $remove
-     */
-    private function replaceCategoryLinks(string $text, callable $remove): string
-    {
-        $titles = $this->services()->getTitleFactory();
-        // Comments and includeonly run to the end if they aren't closed; the other tags are only
-        // tags if they are, and <nowiki/> holds nothing.
-        $skip = '<!--.*?(?:-->|$)|<includeonly\b[^>\/]*>.*?(?:<\/includeonly\s*>|$)'
-            . '|<(nowiki|pre|syntaxhighlight|source)\b[^>\/]*>.*?<\/\1\s*>';
-        $text = preg_replace_callback(
-            "/$skip|\\[\\[([^\\[\\]|]*)(?:\\|[^\\[\\]]*)?\\]\\]/is",
-            static function (array $match) use ($titles, $remove): string {
-                // Percent escapes count, as in [[Category:Red%20fruit]].
-                $target = rawurldecode($match[2] ?? '');
-                $link = $target === '' || str_starts_with(ltrim($target, ' _'), ':')
-                    ? null
-                    : $titles->newFromText($target);
-                $category = $link?->getNamespace() === NS_CATEGORY;
-                // A NUL marks the place, so a line left empty can go below.
-                return $category && $remove($link->getDBkey()) ? "\0" : $match[0];
-            },
-            $text
-        ) ?? Runner::error('Reading the category links failed: ' . preg_last_error_msg() . '.');
-        // A line left empty goes; so do spaces after a link at the start of a line, which would
-        // make the line preformatted.
-        $text = (string) preg_replace('/^[ \t]*\0[ \t\0]*(?:\n|$)|^\0[ \t\0]*/m', '', $text);
-        return str_replace("\0", '', $text);
+        $title->exists(IDBAccessObject::READ_LATEST) || $this->missing($title);
+        $read = (new CategoryLinks($this->services()))->read($title);
+        is_string($read) && Runner::error("Can't edit page '{$title->getPrefixedText()}': $read.");
+        return [$title, ...$read];
     }
 
     /**
@@ -1204,24 +1158,6 @@ class Page extends Command
             $categories[$category->getDBkey()] = $category;
         }
         return $categories;
-    }
-
-    /**
-     * The DB keys of the categories that the wikitext puts the page in, through links and
-     * templates, as MediaWiki would save them.
-     *
-     * @return array<string,true>
-     */
-    private function categoriesOf(Title $title, string $text): array
-    {
-        $output = $this->services()->getContentRenderer()->getParserOutput(
-            new WikitextContent($text),
-            $title,
-            null,
-            null,
-            ['generate-html' => false]
-        );
-        return array_fill_keys($output->getCategoryNames(), true);
     }
 
     /**

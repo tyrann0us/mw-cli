@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use MediaWiki\Category\Category as MwCategory;
+use MediaWiki\Content\WikitextContent;
+use MediaWiki\Page\MovePage;
+use MediaWiki\Title\Title;
+use MwCli\CategoryLinks;
 use MwCli\Command;
 use MwCli\Formatter;
+use MwCli\Runner;
 use stdClass;
 
 /**
- * Lists categories.
+ * Lists and moves categories.
  */
 class Category extends Command
 {
@@ -80,5 +86,141 @@ class Category extends Command
             ];
         }
         Formatter::items($rows, $assocArgs, ['title', 'pages', 'subcats', 'files']);
+    }
+
+    /**
+     * Moves (renames) a category: its page and the category links of its members.
+     *
+     * The category page moves and leaves a redirect, unless a page exists at the new name
+     * already. Each member whose wikitext links to the category gets a link to the new one with
+     * the same sort key, in one edit per page. Members that get the category from a template and
+     * members that aren't wikitext are listed and left alone. A member that stays in the category
+     * after its edit is listed, too. A template that is itself a member is edited like any other,
+     * and the pages that use it follow once the job queue has run; a link inside <includeonly>
+     * has to be changed by hand. All members are read before the first change. If an edit fails,
+     * the command stops; run it again to finish the rest.
+     *
+     * ## OPTIONS
+     *
+     * <from>
+     * : Current category, e.g. Fruit or Category:Fruit.
+     *
+     * <to>
+     * : New category.
+     *
+     * [--reason=<reason>]
+     * : Reason for the move log and the edit summaries. Default: "Move category 'from' to 'to'".
+     *
+     * [--yes]
+     * : Don't ask for confirmation.
+     *
+     * ## EXAMPLES
+     *
+     *     mw category move Fruits Fruit
+     *     mw category move Category:Vegetables Category:Greens --reason='Shorter name' --yes
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function move(array $args, array $assocArgs): void
+    {
+        $from = $this->category($args[0]);
+        $to = $this->category($args[1]);
+        [$old, $new] = [$from->getText(), $to->getText()];
+        $from->equals($to) && Runner::error("'$old' and '$new' are the same category.");
+        $move = $this->pageMove($from, $to);
+        $edits = $this->memberEdits($from, $to, $move !== null);
+        $move || $edits || Runner::error("Nothing to move: category '$old' has no page that can"
+            . ' move and no member that can be edited.');
+
+        $pages = self::plural(count($edits), 'page');
+        Runner::confirm("Move category '$old' to '$new' and edit $pages?", $assocArgs);
+        $performer = $this->performer();
+        $reason = (string) ($assocArgs['reason'] ?? '') ?: "Move category '$old' to '$new'";
+        // The members first: the category page can be one of them.
+        foreach ($edits as [$member, $text, $latest]) {
+            $content = new WikitextContent($text);
+            $flags = EDIT_UPDATE;
+            $revision = $this->saveContent($member, $content, $performer, $reason, $flags, $latest);
+            // Like maintenance scripts, so a long run doesn't leave replicas behind.
+            $this->services()->getDBLoadBalancerFactory()->waitForReplication();
+            $revision && Runner::progress(
+                "Updated page '{$member->getPrefixedText()}' (revision {$revision->getId()})."
+            );
+        }
+        if ($move) {
+            $this->checkStatus($move->move($performer, $reason, true));
+            Runner::progress(
+                "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
+            );
+        }
+        // After all edits, so a template edited above counts with its new text.
+        $links = new CategoryLinks($this->services());
+        foreach ($edits as [$member, $text]) {
+            isset($links->categories($member, $text)[$from->getDBkey()])
+                && Runner::warning("Page '{$member->getPrefixedText()}' stays in category"
+                    . " '$old', which a template or a link that can't be changed adds.");
+        }
+        Runner::success("Moved category '$old' to '$new'.");
+    }
+
+    /**
+     * The move of the category page, checked, or null if there is no page or the new one exists.
+     */
+    private function pageMove(Title $from, Title $to): ?MovePage
+    {
+        if (!$from->exists()) {
+            return null;
+        }
+        $move = $this->services()->getMovePageFactory()->newMovePage($from, $to);
+        $status = $move->isValidMove();
+        // A redirect back to the old page, as a move leaves, doesn't count; other ones do.
+        if ($status->hasMessage('articleexists') || $status->hasMessage('redirectexists')) {
+            Runner::warning("Page '{$to->getPrefixedText()}' exists, so page"
+                . " '{$from->getPrefixedText()}' doesn't move.");
+            return null;
+        }
+        $this->checkStatus($status);
+        return $move;
+    }
+
+    /**
+     * Each member's title, new wikitext and the revision it was made from, for the members whose
+     * text links to the category. The others get a warning.
+     *
+     * @return list<array{Title, string, int}>
+     */
+    private function memberEdits(Title $from, Title $to, bool $moving): array
+    {
+        $links = new CategoryLinks($this->services());
+        $key = $from->getDBkey();
+        $link = $to->getPrefixedText();
+        $edits = [];
+        foreach (MwCategory::newFromTitle($from)->getMembers() as $member) {
+            // The page move replaces a redirect there, and an edit would stop it.
+            if ($moving && $member->equals($to)) {
+                continue;
+            }
+            $name = $member->getPrefixedText();
+            $read = $links->read($member);
+            if (is_string($read)) {
+                Runner::warning("Skipped page '$name': $read.");
+                continue;
+            }
+            [$text, $latest] = $read;
+            $new = $links->replace(
+                $text,
+                static fn (string $linked, string $sortKey): ?string => $linked === $key
+                    ? "[[$link$sortKey]]"
+                    : null
+            );
+            if ($new === $text) {
+                Runner::warning("Skipped page '$name': category '{$from->getText()}' comes from"
+                    . ' a template or a link that can\'t be changed.');
+                continue;
+            }
+            $edits[] = [$member, $new, $latest];
+        }
+        return $edits;
     }
 }

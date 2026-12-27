@@ -1,4 +1,4 @@
-Feature: List categories and the categories of a page
+Feature: List and move categories, and the categories of a page
 
   Background:
     Given a file "/tmp/pages/Apple" with:
@@ -203,7 +203,7 @@ Feature: List categories and the categories of a page
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Page 'MediaWiki:Fruit.json' isn't wikitext.
+      Error: Can't edit page 'MediaWiki:Fruit.json': it isn't wikitext.
       """
     When I run "printf 'Text <!-- open' | mw page create Open"
     And I try "mw page category add Open Fruit"
@@ -230,19 +230,154 @@ Feature: List categories and the categories of a page
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: The text of page 'Old' can't be read.
+      Error: Can't edit page 'Old': its text can't be read.
       """
     When I try "mw page category add MediaWiki:Fruit.json Fruit"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Page 'MediaWiki:Fruit.json' isn't wikitext.
+      Error: Can't edit page 'MediaWiki:Fruit.json': it isn't wikitext.
       """
     When I try "mw page category add Apple '<'"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Invalid category '<'.
+      """
+
+  Scenario: Move a category with its page and members
+    Given a file "/tmp/fruit-box" with:
+      """
+      [[Category:Fruit]]
+      """
+    When I run "mw page create Template:Fruit_box /tmp/fruit-box"
+    And I run "echo 'Boxed. {{Fruit box}}' | mw page create Boxed"
+    And I run "echo 'All fruit. [[Category:Fruit]]' | mw page create Category:Fruit"
+    And I run "printf 'Kiwi.\n[[category:fruit|K]] <!-- [[Category:Fruit]] -->' | mw page create Kiwi"
+    And I run "echo '<includeonly>[[Category:Fruit]]</includeonly>' | mw page create Template:Fruit_tag"
+    And I run "echo '[[Category:Fruit]] {{Fruit tag}}' | mw page create Mixed"
+    And I run "mw maint runJobs --quiet"
+    And I run "mw category move Fruit Fruits --reason='Plural names' --yes"
+    Then STDOUT should be like:
+      """
+      Updated page 'Apple' (revision {id}).
+      Updated page 'Banana' (revision {id}).
+      Updated page 'Category:Citrus' (revision {id}).
+      Updated page 'Category:Fruit' (revision {id}).
+      Updated page 'Template:Fruit box' (revision {id}).
+      Updated page 'Kiwi' (revision {id}).
+      Updated page 'Mixed' (revision {id}).
+      Updated page 'File:Pear' (revision {id}).
+      Moved page 'Category:Fruit' to 'Category:Fruits'.
+      Success: Moved category 'Fruit' to 'Fruits'.
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Boxed': category 'Fruit' comes from a template or a link that can't be changed.
+      """
+    And STDERR should contain:
+      """
+      Warning: Page 'Mixed' stays in category 'Fruit', which a template or a link that can't be changed adds.
+      """
+    When I run "mw page get Kiwi"
+    Then STDOUT should be:
+      """
+      Kiwi.
+      [[Category:Fruits|K]] <!-- [[Category:Fruit]] -->
+      """
+    When I run "mw page history Kiwi --fields=comment --limit=1"
+    Then STDOUT should contain:
+      """
+      Plural names
+      """
+    When I run "mw page get Category:Fruit"
+    Then STDOUT should contain:
+      """
+      [[:Category:Fruits]]
+      """
+    When I run "mw page get Category:Fruits"
+    Then STDOUT should be:
+      """
+      All fruit. [[Category:Fruits]]
+      """
+    When I run "mw maint runJobs --quiet"
+    And I run "mw page category list Boxed --field=title"
+    Then STDOUT should be:
+      """
+      Fruits
+      """
+    # Back again, over the redirect the move left.
+    When I run "mw category move Fruits Fruit --yes"
+    Then STDOUT should contain:
+      """
+      Moved page 'Category:Fruits' to 'Category:Fruit'.
+      """
+
+  Scenario: Moving a category checks it first
+    When I try "mw category move Fruit category:fruit"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: 'Fruit' and 'Fruit' are the same category.
+      """
+    When I try "mw category move Vegetables Greens --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Nothing to move: category 'Vegetables' has no page that can move and no member that can be edited.
+      """
+    When I try "mw category move Fruit '<' --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid category '<'.
+      """
+    # The new category page exists, and a member's text is lost.
+    When I run "echo 'Fruit.' | mw page create Category:Fruits"
+    And I run "echo 'Old.' | mw page create Category:Fruit"
+    Given a file "/tmp/lose.sql" with:
+      """
+      UPDATE content SET content_address = 'tt:999999' WHERE content_id IN (SELECT slot_content_id FROM slots, page WHERE slot_revision_id = page_latest AND page_title = 'Apple');
+      """
+    When I run "mw maint sql /tmp/lose.sql"
+    And I run "mw category move Fruit Fruits --yes"
+    Then STDERR should contain:
+      """
+      Warning: Page 'Category:Fruits' exists, so page 'Category:Fruit' doesn't move.
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Apple': its text can't be read.
+      """
+    And STDOUT should contain:
+      """
+      Success: Moved category 'Fruit' to 'Fruits'.
+      """
+    When I run "mw page get Category:Fruit"
+    Then STDOUT should be:
+      """
+      Old.
+      """
+    When I run "echo '#REDIRECT [[:Category:Produce]]' | mw page create Category:Greens"
+    And I try "mw category move Fruit Greens --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Warning: Page 'Category:Greens' exists, so page 'Category:Fruit' doesn't move.
+      """
+    And STDERR should contain:
+      """
+      Error: Nothing to move: category 'Fruit' has no page that can move and no member that can be edited.
+      """
+
+  Scenario: Move a category over a redirect to it that is a member
+    When I run "printf '#REDIRECT [[:Category:Fruit]]\n[[Category:Fruit]]' | mw page create Category:Fruits"
+    And I run "echo 'All fruit.' | mw page create Category:Fruit"
+    And I run "mw maint runJobs --quiet"
+    And I run "mw category move Fruit Fruits --yes"
+    Then STDOUT should contain:
+      """
+      Moved page 'Category:Fruit' to 'Category:Fruits'.
       """
 
   Scenario: A bad limit fails on every list command
