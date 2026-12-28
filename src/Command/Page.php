@@ -238,12 +238,16 @@ class Page extends Command
      * A page that was recreated since gets the old revisions back in its history. Revisions hidden
      * with revision deletion stay hidden, but MediaWiki refuses to restore a page whose new current
      * revision would have hidden text, as on Special:Undelete. File pages get their deleted file
-     * versions back, too. Old file versions deleted on their own aren't found.
+     * versions back, too. Old file versions deleted on their own aren't found. Their deleted talk
+     * pages stay deleted, as on Special:Undelete by default, unless --talk is given.
      *
      * ## OPTIONS
      *
      * <title>...
      * : Page titles.
+     *
+     * [--talk]
+     * : Restore their talk pages, too, if they have deleted revisions.
      *
      * [--reason=<reason>]
      * : Reason for the deletion log.
@@ -266,6 +270,10 @@ class Page extends Command
             static fn (Title $title): bool => $archive->hasArchivedRevisions($title),
             'has no deleted revisions',
             'have no deleted revisions'
+        );
+        empty($assocArgs['talk']) || $titles = $this->withTalkPages(
+            $titles,
+            static fn (Title $talk): bool => $archive->hasArchivedRevisions($talk)
         );
         $question = count($titles) === 1
             ? "Restore '{$titles[0]->getPrefixedText()}'?"
@@ -941,10 +949,15 @@ class Page extends Command
     /**
      * Deletes pages.
      *
+     * Their talk pages stay, as on Special:Delete by default, unless --talk is given.
+     *
      * ## OPTIONS
      *
      * <title>...
      * : Page titles.
+     *
+     * [--talk]
+     * : Delete their talk pages, too, if they have any.
      *
      * [--reason=<reason>]
      * : Reason for the deletion log.
@@ -955,6 +968,7 @@ class Page extends Command
      * ## EXAMPLES
      *
      *     mw page delete Sandbox 'Old page' --reason=Cleanup --yes
+     *     mw page delete Draft --talk
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -962,6 +976,8 @@ class Page extends Command
     public function delete(array $args, array $assocArgs): void
     {
         $titles = $this->existing($args);
+        empty($assocArgs['talk'])
+            || $titles = $this->withTalkPages($titles, static fn (Title $talk): bool => $talk->exists());
         $question = count($titles) === 1
             ? "Delete '{$titles[0]->getPrefixedText()}'?"
             : 'Delete ' . count($titles) . ' pages?';
@@ -978,7 +994,9 @@ class Page extends Command
     /**
      * Moves (renames) a page.
      *
-     * Only this page moves. Its talk page and subpages stay where they are.
+     * Its talk page and the subpages of both move along, as on Special:MovePage by default,
+     * unless --no-talk or --no-subpages is given. A talk page that can't move stops the command
+     * before anything moves; a subpage that can't move gets a warning.
      *
      * ## OPTIONS
      *
@@ -992,11 +1010,18 @@ class Page extends Command
      * : Reason for the move log.
      *
      * [--no-redirect]
-     * : Don't leave a redirect at the old title.
+     * : Don't leave a redirect at the old titles.
+     *
+     * [--no-talk]
+     * : Leave the talk page where it is.
+     *
+     * [--no-subpages]
+     * : Leave the subpages where they are.
      *
      * ## EXAMPLES
      *
      *     mw page move Sandbox 'Help:Sandbox' --reason='Belongs in Help' --no-redirect
+     *     mw page move Draft Article --no-subpages
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -1007,11 +1032,16 @@ class Page extends Command
         $to = $this->title($args[1]);
         $move = $this->services()->getMovePageFactory()->newMovePage($from, $to);
         $this->checkStatus($move->isValidMove());
-        $this->checkStatus($move->move(
+        $withTalk = ($assocArgs['talk'] ?? true) !== false;
+        $moves = [[$move, $from, $to], ...($withTalk ? $this->talkMove($from, $to) : [])];
+        $withSubpages = ($assocArgs['subpages'] ?? true) !== false;
+        $this->runMoves(
+            $moves,
+            $withSubpages ? $this->subpageMoves($moves, $withTalk) : [],
             $this->performer(),
             (string) ($assocArgs['reason'] ?? ''),
             ($assocArgs['redirect'] ?? true) !== false
-        ));
+        );
         Runner::success("Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'.");
     }
 
@@ -1238,6 +1268,25 @@ class Page extends Command
             Runner::error(count($failed) === 1 ? "Page $list $one." : "Pages $list $many.");
         }
         return array_values($titles);
+    }
+
+    /**
+     * The titles and, after them, the talk pages of those that aren't talk pages, where the check
+     * holds, without repeats.
+     *
+     * @param list<Title> $titles
+     * @param callable(Title): bool $check
+     * @return list<Title>
+     */
+    private function withTalkPages(array $titles, callable $check): array
+    {
+        $names = array_map(static fn (Title $title): string => $title->getPrefixedText(), $titles);
+        $all = array_combine($names, $titles);
+        foreach ($titles as $title) {
+            $talk = $title->isTalkPage() ? null : $title->getTalkPageIfDefined();
+            $talk && $check($talk) && $all += [$talk->getPrefixedText() => $talk];
+        }
+        return array_values($all);
     }
 
     private function missing(Title $title): never

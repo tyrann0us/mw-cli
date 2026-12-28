@@ -253,6 +253,10 @@ Feature: List and move categories, and the categories of a page
     When I run "mw page create Template:Fruit_box /tmp/fruit-box"
     And I run "echo 'Boxed. {{Fruit box}}' | mw page create Boxed"
     And I run "echo 'All fruit. [[Category:Fruit]]' | mw page create Category:Fruit"
+    And I run "echo 'About fruit.' | mw page create Category_talk:Fruit && echo Old | mw page create Category_talk:Fruit/Archive"
+    # Members at the new titles of the talk page and its subpages aren't edited, so those can move over them.
+    And I run "echo '#REDIRECT [[Category talk:Fruit]] [[Category:Fruit]]' | mw page create Category_talk:Fruits"
+    And I run "echo '#REDIRECT [[Category talk:Fruit/Archive]] [[Category:Fruit]]' | mw page create Category_talk:Fruits/Archive"
     And I run "printf 'Kiwi.\n[[category:fruit|K]] <!-- [[Category:Fruit]] -->' | mw page create Kiwi"
     And I run "echo '<includeonly>[[Category:Fruit]]</includeonly>' | mw page create Template:Fruit_tag"
     And I run "echo '[[Category:Fruit]] {{Fruit tag}}' | mw page create Mixed"
@@ -268,6 +272,8 @@ Feature: List and move categories, and the categories of a page
       Updated page 'Kiwi' (revision {id}).
       Updated page 'Mixed' (revision {id}).
       Updated page 'File:Pear' (revision {id}).
+      Moved page 'Category talk:Fruit' to 'Category talk:Fruits'.
+      Moved page 'Category talk:Fruit/Archive' to 'Category talk:Fruits/Archive'.
       Moved page 'Category:Fruit' to 'Category:Fruits'.
       Success: Moved category 'Fruit' to 'Fruits'.
       """
@@ -306,8 +312,8 @@ Feature: List and move categories, and the categories of a page
       """
       Fruits
       """
-    # Back again, over the redirect the move left.
-    When I run "mw category move Fruits Fruit --yes"
+    # Back again, over the redirect the move left, without the talk page.
+    When I run "mw category move Fruits Fruit --no-talk --yes"
     Then STDOUT should contain:
       """
       Moved page 'Category:Fruits' to 'Category:Fruit'.

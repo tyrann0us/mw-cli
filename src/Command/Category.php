@@ -91,14 +91,16 @@ class Category extends Command
     /**
      * Moves (renames) a category: its page and the category links of its members.
      *
-     * The category page moves and leaves a redirect, unless a page exists at the new name
-     * already. Each member whose wikitext links to the category gets a link to the new one with
-     * the same sort key, in one edit per page. Members that get the category from a template and
-     * members that aren't wikitext are listed and left alone. A member that stays in the category
-     * after its edit is listed, too. A template that is itself a member is edited like any other,
-     * and the pages that use it follow once the job queue has run; a link inside <includeonly>
-     * has to be changed by hand. All members are read before the first change. If an edit fails,
-     * the command stops; run it again to finish the rest.
+     * The category page moves and leaves a redirect, unless a page exists at the new name already.
+     * When it moves, its talk page and the talk page's subpages move along, unless --no-talk is
+     * given; the category's own subpages don't, since their members would stay behind. Each member
+     * whose wikitext links to the category gets a link to the new one with the same sort key, in
+     * one edit per page. Members that get the category from a template and members that aren't
+     * wikitext are listed and left alone. A member that stays in the category after its edit is
+     * listed, too. A template that is itself a member is edited like any other, and the pages that
+     * use it follow once the job queue has run; a link inside <includeonly> has to be changed by
+     * hand. All members are read before the first change. If an edit fails, the command stops; run
+     * it again to finish the rest.
      *
      * ## OPTIONS
      *
@@ -110,6 +112,9 @@ class Category extends Command
      *
      * [--reason=<reason>]
      * : Reason for the move log and the edit summaries. Default: "Move category 'from' to 'to'".
+     *
+     * [--no-talk]
+     * : Leave the category's talk page where it is.
      *
      * [--yes]
      * : Don't ask for confirmation.
@@ -129,7 +134,11 @@ class Category extends Command
         [$old, $new] = [$from->getText(), $to->getText()];
         $from->equals($to) && Runner::error("'$old' and '$new' are the same category.");
         $move = $this->pageMove($from, $to);
-        $edits = $this->memberEdits($from, $to, $move !== null);
+        $withTalk = ($assocArgs['talk'] ?? true) !== false;
+        $moves = $move ? [[$move, $from, $to], ...($withTalk ? $this->talkMove($from, $to) : [])] : [];
+        $subpages = $this->subpageMoves(array_slice($moves, 1), false);
+        $targets = [...array_column($moves, 2), ...array_filter(array_column($subpages, 1))];
+        $edits = $this->memberEdits($from, $to, $targets);
         $move || $edits || Runner::error("Nothing to move: category '$old' has no page that can"
             . ' move and no member that can be edited.');
 
@@ -149,7 +158,7 @@ class Category extends Command
             );
         }
         if ($move) {
-            $this->checkStatus($move->move($performer, $reason, true));
+            $this->runMoves($moves, $subpages, $performer, $reason, true);
             Runner::progress(
                 "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
             );
@@ -186,19 +195,20 @@ class Category extends Command
 
     /**
      * Each member's title, new wikitext and the revision it was made from, for the members whose
-     * text links to the category. The others get a warning.
+     * text links to the category. The others get a warning. The titles that pages move to are left
+     * out: the moves replace redirects there, and an edit would stop them.
      *
+     * @param list<Title> $targets
      * @return list<array{Title, string, int}>
      */
-    private function memberEdits(Title $from, Title $to, bool $moving): array
+    private function memberEdits(Title $from, Title $to, array $targets): array
     {
         $links = new CategoryLinks($this->services());
         $key = $from->getDBkey();
         $link = $to->getPrefixedText();
         $edits = [];
         foreach (MwCategory::newFromTitle($from)->getMembers() as $member) {
-            // The page move replaces a redirect there, and an edit would stop it.
-            if ($moving && $member->equals($to)) {
+            if (array_filter($targets, static fn (Title $target): bool => $target->equals($member))) {
                 continue;
             }
             $name = $member->getPrefixedText();
