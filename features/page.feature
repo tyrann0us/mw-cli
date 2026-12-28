@@ -402,6 +402,146 @@ Feature: Read, edit and manage pages
       text
       """
 
+  Scenario: Move a page with its talk page and subpages
+    When I run "echo a | mw page create Help:Foo && echo b | mw page create Help_talk:Foo"
+    And I run "echo c | mw page create Help:Foo/Sub && echo d | mw page create Help_talk:Foo/Archive"
+    And I run "echo e | mw page create Help:Foo/Taken && echo f | mw page create Help:Bar/Taken"
+    And I run "mw page move Help:Foo Help:Bar"
+    Then STDOUT should be:
+      """
+      Moved page 'Help talk:Foo' to 'Help talk:Bar'.
+      Moved page 'Help:Foo/Sub' to 'Help:Bar/Sub'.
+      Moved page 'Help talk:Foo/Archive' to 'Help talk:Bar/Archive'.
+      Success: Moved page 'Help:Foo' to 'Help:Bar'.
+      """
+    And STDERR should contain:
+      """
+      Warning: Page 'Help:Foo/Taken' wasn't moved:
+      """
+    When I run "mw page get Help_talk:Bar/Archive"
+    Then STDOUT should be:
+      """
+      d
+      """
+    # A talk page moves along a page, not a talk page along itself.
+    When I run "mw page move Help_talk:Bar Help_talk:Baz --no-redirect"
+    Then STDOUT should be:
+      """
+      Moved page 'Help talk:Bar/Archive' to 'Help talk:Baz/Archive'.
+      Success: Moved page 'Help talk:Bar' to 'Help talk:Baz'.
+      """
+    When I run "mw page move Help:Bar Help:Qux --no-talk --no-subpages"
+    Then STDOUT should be:
+      """
+      Success: Moved page 'Help:Bar' to 'Help:Qux'.
+      """
+    When I run "mw page get Help:Bar/Sub"
+    Then STDOUT should be:
+      """
+      c
+      """
+
+  Scenario: Subpages move as their namespaces allow
+    # The talk page doesn't exist, its subpage moves all the same.
+    When I run "echo a | mw page create Help:Foo && echo b | mw page create Help_talk:Foo/Archive"
+    And I run "echo c | mw page create Help:Foo/Sub && echo d | mw page create Help:Foo/Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part"
+    And I run "mw page move Help:Foo Help:Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long"
+    Then STDOUT should contain:
+      """
+      Moved page 'Help talk:Foo/Archive' to 'Help talk:Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long/Archive'.
+      """
+    And STDOUT should contain:
+      """
+      Moved page 'Help:Foo/Sub' to 'Help:Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long/Sub'.
+      """
+    And STDERR should contain:
+      """
+      Warning: Page 'Help:Foo/Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part' wasn't moved: its new title would be too long.
+      """
+    # From a subject to a talk namespace, the subpages follow the page.
+    When I run "mw page move Help:Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long Help_talk:Bar"
+    Then STDOUT should be:
+      """
+      Moved page 'Help:Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long/Sub' to 'Help talk:Bar/Sub'.
+      Success: Moved page 'Help:Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long' to 'Help talk:Bar'.
+      """
+    # Back onto a subpage, over the redirects the move left: they don't move again as subpages.
+    When I run "echo g | mw page create Help:Old && echo h | mw page create Help_talk:Old"
+    And I run "mw page move Help:Old Help:New/Old && mw page move Help:New/Old Help:New"
+    And I run "mw page move Help:New Help:New/Old"
+    Then STDOUT should be:
+      """
+      Moved page 'Help talk:New' to 'Help talk:New/Old'.
+      Success: Moved page 'Help:New' to 'Help:New/Old'.
+      """
+    # Only the pages that moved already are left out.
+    When I run "echo i | mw page create Help:Dup && echo j | mw page create Help:Dup/Sub"
+    And I run "mw page move Help:Dup Template:Dup/Sub"
+    Then STDOUT should be:
+      """
+      Moved page 'Help:Dup/Sub' to 'Template:Dup/Sub/Sub'.
+      Success: Moved page 'Help:Dup' to 'Template:Dup/Sub'.
+      """
+    # The main namespace has no subpages.
+    When I run "echo e | mw page create Help:Qux && echo f | mw page create Help:Qux/Sub"
+    And I run "mw page move Help:Qux Qux"
+    Then STDOUT should be:
+      """
+      Success: Moved page 'Help:Qux' to 'Qux'.
+      """
+
+  Scenario: A talk page that can't move stops the move
+    When I run "echo a | mw page create Help:Foo && echo b | mw page create Help_talk:Foo"
+    And I run "echo c | mw page create Help_talk:Bar"
+    And I try "mw page move Help:Foo Help:Bar"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Talk page 'Help talk:Foo' can't move:
+      """
+    And STDERR should contain:
+      """
+      Pass --no-talk to leave it.
+      """
+    When I run "mw page get Help:Foo"
+    Then STDOUT should be:
+      """
+      a
+      """
+    When I run "mw page move Help:Foo Help:Bar --no-talk"
+    Then STDOUT should be:
+      """
+      Success: Moved page 'Help:Foo' to 'Help:Bar'.
+      """
+
+  Scenario: Delete and restore pages with their talk pages
+    When I run "echo a | mw page create Foo && echo b | mw page create Talk:Foo && echo c | mw page create Bar"
+    And I run "echo n | mw page delete Foo Bar --talk"
+    Then STDERR should contain:
+      """
+      Delete 3 pages? [y/n]
+      """
+    When I run "mw page delete Foo Talk:Foo Bar --talk --yes"
+    Then STDOUT should be:
+      """
+      Success: Deleted page 'Foo'.
+      Success: Deleted page 'Talk:Foo'.
+      Success: Deleted page 'Bar'.
+      """
+    When I run "mw page undelete Foo --yes"
+    Then STDOUT should be:
+      """
+      Success: Restored page 'Foo' (1 revision).
+      """
+    When I run "mw page delete Foo --yes"
+    And I run "mw page undelete Foo Bar --talk --yes"
+    Then STDOUT should be:
+      """
+      Success: Restored page 'Foo' (1 revision).
+      Success: Restored page 'Bar' (1 revision).
+      Success: Restored page 'Talk:Foo' (1 revision).
+      """
+
   Scenario: Protect a page
     When I run "mw page protect Main_Page --edit=sysop --reason=Busy"
     Then STDOUT should be:
