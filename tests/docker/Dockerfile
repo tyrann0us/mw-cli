@@ -37,12 +37,6 @@ RUN if [ -n "$MW_BRANCH" ]; then \
 			/var/www/html/skins/Vector; \
 	fi
 
-# The 1.47.1 release bundles Guzzle 7.18.0 but its composer.json pins 7.17.0, so update.php
-# refuses to run (T449139). Pin what is bundled. Remove once the image ships 1.47.2.
-RUN if grep -q "MW_VERSION', '1.47.1'" /var/www/html/includes/Defines.php; then \
-		sed -i 's|"guzzlehttp/guzzle": "7.17.0"|"guzzlehttp/guzzle": "7.18.0"|' /var/www/html/composer.json; \
-	fi
-
 # UserMerge for `mw user delete --reassign`, AbuseFilter for `mw abusefilter`, OATHAuth for
 # `mw user 2fa`, Cargo for `mw cargo` and Translate (which needs UniversalLanguageSelector) for
 # `mw translate`, in the branch that matches MediaWiki. Release images bundle AbuseFilter and
