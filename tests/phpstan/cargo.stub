@@ -16,4 +16,58 @@ class CargoUtils
     public static function tableFullyExists(string $tableName): bool
     {
     }
+
+    public static function getDB(): \Wikimedia\Rdbms\IDatabase
+    {
+    }
+
+    /**
+     * @param string[] $tableNames
+     * @return array<string,CargoTableSchema>
+     */
+    public static function getTableSchemas(array $tableNames): array
+    {
+    }
+}
+
+class CargoTableSchema
+{
+    /** @var array<string,CargoFieldDescription> */
+    public $mFieldDescriptions = [];
+}
+
+class CargoFieldDescription
+{
+    /** @var string */
+    public $mType;
+
+    /** @var bool */
+    public $mIsList = false;
+}
+
+class CargoSQLQuery
+{
+    /** @var array<string,string> Aliases by field as given. */
+    public $mFieldStringAliases = [];
+
+    public static function newFromValues(
+        string $tablesStr,
+        string $fieldsStr,
+        string $whereStr,
+        string $joinOnStr,
+        string $groupByStr,
+        string $havingStr,
+        string $orderByStr,
+        string $limitStr,
+        string $offsetStr,
+        bool $allowFieldEscaping = false
+    ): self {
+    }
+
+    /**
+     * @return list<array<string,?string>>
+     */
+    public function run(): array
+    {
+    }
 }
