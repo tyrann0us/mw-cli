@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use MediaWiki\Title\Title;
 use MwCli\Command;
 use MwCli\Formatter;
 use MwCli\Runner;
@@ -62,7 +63,7 @@ class Backlinks extends Command
             ->select(['page_id', 'page_namespace', 'page_title'])
             ->from(static::TABLE)
             ->join('page', null, 'page_id = ' . static::FROM)
-            ->where($this->services()->getLinksMigration()->getLinksConditions(static::TABLE, $target))
+            ->where($this->conditions($target))
             ->orderBy(['page_namespace', 'page_title'])
             ->caller(__METHOD__);
         $this->applyLimit($query, $assocArgs);
@@ -82,5 +83,15 @@ class Backlinks extends Command
             ];
         }
         Formatter::items($rows, $assocArgs, ['id', 'title']);
+    }
+
+    /**
+     * The condition for links to the target in the links table.
+     *
+     * @return array<int|string,mixed>
+     */
+    protected function conditions(Title $target): array
+    {
+        return $this->services()->getLinksMigration()->getLinksConditions(static::TABLE, $target);
     }
 }
