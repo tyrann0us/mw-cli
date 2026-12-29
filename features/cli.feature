@@ -32,7 +32,8 @@ Feature: Run mw, get help and use global flags
     When I run "mw cli"
     Then STDOUT should be:
       """
-      usage: mw cli info [--format=<format>] [--fields=<fields>] [--field=<field>]
+      usage: mw cli completions --line=<line> [--point=<point>]
+         or: mw cli info [--format=<format>] [--fields=<fields>] [--field=<field>]
          or: mw cli package get <package> [--format=<format>] [--fields=<fields>] [--field=<field>] [--skip-update-check]
          or: mw cli package install <package>
          or: mw cli package is-installed <package>
@@ -48,7 +49,7 @@ Feature: Run mw, get help and use global flags
     When I run "mw help cli"
     Then STDOUT should contain:
       """
-        version  Prints the MW-CLI version.
+        version      Prints the MW-CLI version.
       """
 
   Scenario: Subcommands of several words are typed and shown as separate words
@@ -107,6 +108,74 @@ Feature: Run mw, get help and use global flags
     And STDERR should contain:
       """
       Error: 'category-list' is not a registered subcommand of 'page'. See 'mw help page' for available subcommands.
+      """
+
+  Scenario: Complete command lines
+    # A trailing space ends a word: sed shows it as _.
+    When I run "mw cli completions --line='MW_X=1 HOME=/tmp mw pa' | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      page_
+      parse_
+      """
+    When I run "mw cli completions --line='mw @prod --quiet cli package ' | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      get_
+      install_
+      is-installed_
+      list_
+      path_
+      uninstall_
+      update_
+      """
+    When I run "mw cli completions --line='mw cli info --format=json --f'"
+    Then STDOUT should be:
+      """
+      --fields=
+      --field=
+      """
+    When I run "mw cli completions --line='mw cli info --quiet --xyz' --point=22 | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      --format=
+      --fields=
+      --field=
+      --path=
+      --ssh=
+      --user=
+      --skip-packages_
+      """
+    When I run "mw cli completions --line='mw help cli pack' | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      package_
+      """
+    When I run "mw cli completions --line='mw page get Ma'"
+    Then STDOUT should be:
+      """
+      """
+    When I run "mw cli completions --line='mw nope '"
+    Then STDOUT should be:
+      """
+      """
+    Given a file "/tmp/complete.sh" with:
+      """
+      . /mw-cli/bin/mw-completion.bash
+      COMP_LINE='mw cli info --fo --path=/'
+      COMP_POINT=16
+      _mw_complete
+      echo "[${COMPREPLY[*]}]"
+      COMP_LINE='mw cli info --format='
+      COMP_POINT=21
+      _mw_complete
+      echo "[${COMPREPLY[*]}]"
+      """
+    When I run "bash /tmp/complete.sh"
+    Then STDOUT should be:
+      """
+      [--format=]
+      []
       """
 
   Scenario: Show the mw version and environment
@@ -189,6 +258,8 @@ Feature: Run mw, get help and use global flags
       """
       [@local]
       path = /var/www/html
+      [@remote]
+      ssh = nobody@host.invalid
       """
     When I run "cd /tmp/project && mw @local maint showSiteStats"
     Then STDOUT should contain:
@@ -200,6 +271,12 @@ Feature: Run mw, get help and use global flags
     And STDERR should contain:
       """
       Error: Alias '@nope' not found.
+      """
+    # Completion stays local, even with an alias that runs mw over SSH.
+    When I run "cd /tmp/project && mw @remote cli completions --line='mw cli ver' | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      version_
       """
 
   @ssh

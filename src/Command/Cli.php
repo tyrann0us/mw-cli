@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace MwCli\Command;
 
 use MwCli\Command;
+use MwCli\ExitException;
 use MwCli\Format;
 use MwCli\Formatter;
 use MwCli\Package as PackageManager;
 use MwCli\PharUpdater;
 use MwCli\Runner;
+use MwCli\Synopsis;
 use Phar;
+use ReflectionMethod;
 
 /**
  * Shows information about MW-CLI, updates it and manages its command packages.
@@ -41,6 +44,61 @@ class Cli extends Command
     public function version(array $args, array $assocArgs): void
     {
         Runner::line('MW-CLI ' . Runner::VERSION);
+    }
+
+    /**
+     * Prints the completions for a partly typed command line, one per line.
+     *
+     * Completes commands, subcommands and options, also those of installed command packages.
+     * Commands and flags end in a space, options that take a value in "=". The script
+     * bin/mw-completion.bash calls it for bash and zsh; the README says how to load it.
+     *
+     * ## OPTIONS
+     *
+     * --line=<line>
+     * : The command line, starting with mw.
+     *
+     * [--point=<point>]
+     * : The cursor position in the line. Default: its end.
+     *
+     * ## EXAMPLES
+     *
+     *     mw cli completions --line="mw page li"
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function completions(array $args, array $assocArgs): void
+    {
+        $line = (string) $assocArgs['line'];
+        $point = isset($assocArgs['point']) ? (int) $assocArgs['point'] : strlen($line);
+        // ponytail: splits at spaces, so a quoted value with spaces counts as several words.
+        $words = preg_split('/\s+/', ltrim(substr($line, 0, $point))) ?: [];
+        $current = (string) array_pop($words);
+        // bash's line starts with any variable assignments before mw.
+        while ($words && preg_match('/^\w+=/', $words[0])) {
+            array_shift($words);
+        }
+        if (str_contains($current, '=')) {
+            // An option's value. The shell completes the text after "=" as a word of its own, so
+            // a whole option here would end up twice; file names are the better guess.
+            return;
+        }
+        $positional = [];
+        $used = [];
+        foreach (array_slice($words, 1) as $word) {
+            match (true) {
+                str_starts_with($word, '--') => $used[] = explode('=', substr($word, 2))[0],
+                str_starts_with($word, '@') => null,
+                default => $positional[] = $word,
+            };
+        }
+        foreach ($this->completionsFor($positional, $current) as $completion) {
+            $done = in_array(substr(rtrim($completion, ' ='), 2), $used, true);
+            if (!$done && str_starts_with($completion, $current)) {
+                Runner::line($completion);
+            }
+        }
     }
 
     /**
@@ -333,5 +391,48 @@ class Cli extends Command
         }
         $fields = $assocArgs['field'] ?? $assocArgs['fields'] ?? implode(',', $defaultFields);
         return (bool) preg_match('/(^|,)\s*update(_version)?\s*(,|$)/', (string) $fields);
+    }
+
+    /**
+     * The words that may follow the positional words: commands, subcommands or, after a whole
+     * subcommand, its options and the global flags.
+     *
+     * @param string[] $positional
+     * @return string[]
+     */
+    private function completionsFor(array $positional, string $current): array
+    {
+        if (!$positional) {
+            $names = array_keys($this->cli->commands());
+            return array_map(static fn (string $name): string => "$name ", $names);
+        }
+        try {
+            [$class, $method, $rest] = $this->cli->resolve($positional);
+        } catch (ExitException) {
+            return [];
+        }
+        if ($method === null) {
+            $next = array_map(
+                static fn (string $name): string => explode(' ', $name)[0] . ' ',
+                array_keys(Runner::groupSubcommands($class, $rest))
+            );
+            return array_values(array_unique($next));
+        }
+        if ($class === Help::class) {
+            // `mw help` takes command words.
+            return $this->completionsFor($rest, '');
+        }
+        if (!str_starts_with($current, '-')) {
+            // An argument: the shell completes file names.
+            return [];
+        }
+        $doc = (new ReflectionMethod($class, $method))->getDocComment() ?: '';
+        $synopsis = Synopsis::parse($doc)['synopsis'];
+        preg_match_all('/--([\w-]+)(=)?/', $synopsis, $matches, PREG_SET_ORDER);
+        $options = array_map(
+            static fn (array $match): string => "--$match[1]" . (isset($match[2]) ? '=' : ' '),
+            $matches
+        );
+        return [...$options, '--path=', '--ssh=', '--user=', '--quiet ', '--skip-packages '];
     }
 }

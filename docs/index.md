@@ -116,6 +116,16 @@ mw cli version
 
 To update, run `git pull` in the clone.
 
+### Tab completion
+
+`bin/mw-completion.bash` completes commands, subcommands and options in bash and zsh. For a Git install, load it from the clone in `~/.bashrc`:
+
+```sh
+source ~/mw-cli/bin/mw-completion.bash
+```
+
+With the Phar, download [`bin/mw-completion.bash`](https://github.com/tyrann0us/mw-cli/blob/main/bin/mw-completion.bash) into `~/.mw/` and load it from there. In zsh, load it in `~/.zshrc` after `autoload -U compinit && compinit`.
+
 ## Extending MW-CLI
 
 A Composer package adds commands with `extra.mw-cli.commands` in its `composer.json`, which maps each command name to a subclass of `MwCli\Command`:

@@ -67,6 +67,11 @@ Feature: Command packages and extension commands
       """
       Hello from package!
       """
+    When I run "HOME=/tmp/pkg-home mw cli completions --line='mw hell' | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      hello_
+      """
     When I run "HOME=/tmp/pkg-home mw cli package uninstall acme/mw-cli-hello"
     Then STDOUT should be:
       """
