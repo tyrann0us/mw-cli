@@ -9,11 +9,16 @@ use MediaWiki\Context\RequestContext;
 use MediaWiki\Deferred\DeferredUpdates;
 use MediaWiki\Deferred\SiteStatsUpdate;
 use MediaWiki\Extension\OATHAuth\OATHAuthServices;
+use MediaWiki\Logger\LoggerFactory;
+use MediaWiki\MainConfigNames;
 use MediaWiki\Parser\Sanitizer;
+use MediaWiki\Password\PasswordFactory;
 use MediaWiki\RenameUser\RenameuserSQL;
 use MediaWiki\Session\SessionManager;
 use MediaWiki\Session\SessionManagerInterface;
 use MediaWiki\Title\Title;
+use MediaWiki\User\BotPassword;
+use MediaWiki\User\CentralId\CentralIdLookup;
 use MediaWiki\User\User as WikiUser;
 use MediaWiki\User\UserGroupMembership;
 use MediaWiki\User\UserNameUtils;
@@ -40,6 +45,7 @@ class User extends Command
 {
     public const GROUPS = [
         '2fa' => 'Manages two-factor authentication.',
+        'bot-password' => 'Manages bot passwords, with which tools log in to the API.',
         'session' => 'Manages login sessions.',
     ];
 
@@ -47,6 +53,9 @@ class User extends Command
         'addGroup' => 'add-group',
         'removeGroup' => 'remove-group',
         'assignGroups' => 'set-group',
+        'botPasswordCreate' => 'bot-password create',
+        'botPasswordDelete' => 'bot-password delete',
+        'botPasswordList' => 'bot-password list',
         'listRights' => 'list-rights',
         'sessionDestroy' => 'session destroy',
         'twoFaDisable' => '2fa disable',
@@ -684,6 +693,171 @@ class User extends Command
     }
 
     /**
+     * Creates a bot password for a user and prints it.
+     *
+     * A tool logs in to the API with the user name and bot name joined by "@" and this password,
+     * and gets only the rights of the grants. The password is shown only once.
+     *
+     * ## OPTIONS
+     *
+     * <user>
+     * : User name, or ID if no user has that name.
+     *
+     * <bot-name>
+     * : Name of the bot password, at most 32 bytes. Spaces become underscores.
+     *
+     * [--grants=<grants>]
+     * : Comma-separated grants, e.g. editpage,createeditmovepage. Without it, the bot password
+     * can only read.
+     *
+     * [--porcelain]
+     * : Print only the password.
+     *
+     * ## EXAMPLES
+     *
+     *     mw user bot-password create Alice Importer --grants=editpage,createeditmovepage
+     *     mw user bot-password create Alice Reader --porcelain
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function botPasswordCreate(array $args, array $assocArgs): void
+    {
+        $this->failIfReadOnly();
+        [$user, $central] = $this->botPasswordOwner($args[0]);
+        // As Special:BotPasswords gets it, as a subpage: trimmed, with underscores for spaces,
+        // and valid in a title, so that the user can change and delete it there.
+        $name = strtr(trim($args[1]), ' ', '_');
+        $title = $this->services()->getTitleFactory()
+            ->makeTitleSafe(NS_SPECIAL, "BotPasswords/$name");
+        $max = BotPassword::APPID_MAXLENGTH;
+        $valid = $name !== '' && strlen($name) <= $max;
+        if (!$valid || $title?->getDBkey() !== "BotPasswords/$name") {
+            Runner::error("Invalid bot name '$name'. Use 1 to $max bytes a page title allows.");
+        }
+        $grantsInfo = $this->services()->getGrantsInfo();
+        $given = explode(',', (string) ($assocArgs['grants'] ?? ''));
+        $given = array_filter(array_map('trim', $given));
+        $grants = self::known($given, $grantsInfo->getValidGrants(), 'grant');
+        $store = $this->services()->getBotPasswordStore();
+        if ($store->getByCentralId($central, $name, IDBAccessObject::READ_LATEST)) {
+            Runner::error("User '{$user->getName()}' already has bot password '$name'.");
+        }
+        // MediaWiki 1.46 added a limit, which Special:BotPasswords enforces. By name: 1.43 has no
+        // constant for it. One line, so it is covered whichever version runs the tests.
+        $config = $this->services()->getMainConfig();
+        $limit = $config->has('BotPasswordsLimit') ? (int) $config->get('BotPasswordsLimit') : null;
+        $full = $limit !== null && count($this->botPasswords($central, true)) >= $limit;
+        $full && Runner::error("User '{$user->getName()}' has reached the limit of $limit.");
+        // With the grants every bot password gets, as Special:BotPasswords adds them.
+        $botPassword = $store->newUnsavedBotPassword([
+            'centralId' => $central,
+            'appId' => $name,
+            'grants' => array_values(array_unique([...$grantsInfo->getHiddenGrants(), ...$grants])),
+        ]);
+        /** @var BotPassword $botPassword Only null for a bot name or user checked above. */
+        // As BotPassword::generatePassword() does; its parameter differs between versions.
+        $password = PasswordFactory::generateRandomPasswordString(BotPassword::PASSWORD_MINLENGTH);
+        $hash = $this->services()->getPasswordFactory()->newFromPlaintext($password);
+        $this->checkStatus($store->insertBotPassword($botPassword, $hash));
+        self::logBotPassword('insert', $user, $botPassword);
+        if (!empty($assocArgs['porcelain'])) {
+            Runner::line($password);
+            return;
+        }
+        $login = $user->getName() . BotPassword::getSeparator() . $name;
+        Runner::success("Created bot password '$name' for user '{$user->getName()}'.");
+        Runner::line("User name: $login");
+        Runner::line("Password: $password");
+    }
+
+    /**
+     * Deletes bot passwords of a user.
+     *
+     * Tools logged in with them are logged out.
+     *
+     * ## OPTIONS
+     *
+     * <user>
+     * : User name, or ID if no user has that name.
+     *
+     * [<bot-name>...]
+     * : Names of the bot passwords. Spaces count as underscores.
+     *
+     * [--all]
+     * : Delete all bot passwords of the user.
+     *
+     * ## EXAMPLES
+     *
+     *     mw user bot-password delete Alice Importer
+     *     mw user bot-password delete Alice --all
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function botPasswordDelete(array $args, array $assocArgs): void
+    {
+        $this->failIfReadOnly();
+        [$user, $central] = $this->botPasswordOwner((string) array_shift($args));
+        $all = !empty($assocArgs['all']);
+        ($args === []) === $all || Runner::error('Give bot names or --all.');
+        $store = $this->services()->getBotPasswordStore();
+        // Spaces as underscores, as create stores them.
+        $given = array_map(static fn (string $name): string => strtr(trim($name), ' ', '_'), $args);
+        $names = $all ? array_keys($this->botPasswords($central, true)) : array_unique($given);
+        $userName = $user->getName();
+        $all && !$names && Runner::warning("User '$userName' has no bot passwords.");
+        $botPasswords = [];
+        // All checked before the first is deleted.
+        foreach ($names as $name) {
+            $name = (string) $name;
+            $botPasswords[] = $store->getByCentralId($central, $name, IDBAccessObject::READ_LATEST)
+                ?? Runner::error("User '$userName' has no bot password '$name'.");
+        }
+        foreach ($botPasswords as $botPassword) {
+            $store->deleteBotPassword($botPassword);
+            self::logBotPassword('delete', $user, $botPassword);
+            $name = $botPassword->getAppId();
+            Runner::success("Deleted bot password '$name' of user '$userName'.");
+        }
+    }
+
+    /**
+     * Lists the bot passwords of a user, sorted by name.
+     *
+     * ## OPTIONS
+     *
+     * <user>
+     * : User name, or ID if no user has that name.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: name, grants.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw user bot-password list Alice
+     *     mw user bot-password list Alice --field=name
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function botPasswordList(array $args, array $assocArgs): void
+    {
+        [, $central] = $this->botPasswordOwner($args[0]);
+        $items = [];
+        foreach ($this->botPasswords($central, false) as $name => $grants) {
+            $items[] = ['name' => (string) $name, 'grants' => implode(', ', $grants)];
+        }
+        Formatter::items($items, $assocArgs, ['name', 'grants']);
+    }
+
+    /**
      * Logs users out everywhere.
      *
      * Ends all sessions of each user, on every device, including those kept by "Keep me logged
@@ -780,6 +954,71 @@ class User extends Command
         $log->setComment((string) ($assocArgs['reason'] ?? ''));
         $log->publish($log->insert());
         Runner::success("Disabled two-factor authentication for '{$user->getName()}'.");
+    }
+
+    /**
+     * The user who owns bot passwords and their central ID, which the bot passwords are stored
+     * under.
+     *
+     * @return array{0: WikiUser, 1: int}
+     */
+    private function botPasswordOwner(string $name): array
+    {
+        $enabled = $this->services()->getMainConfig()->get(MainConfigNames::EnableBotPasswords);
+        $enabled || Runner::error('Bot passwords are disabled ($wgEnableBotPasswords).');
+        $user = $this->existing($name);
+        // Special:BotPasswords needs a named user, and system users can't log in.
+        if ($user->isSystemUser() || $user->isTemp()) {
+            $kind = $user->isTemp() ? 'a temporary account' : 'a system user';
+            Runner::error("User '{$user->getName()}' is $kind and can't have bot passwords.");
+        }
+        $central = $this->services()->getCentralIdLookup()
+            ->centralIdFromLocalUser($user, CentralIdLookup::AUDIENCE_RAW, IDBAccessObject::READ_LATEST);
+        // Only with a central login extension, for an account it doesn't know.
+        $central || Runner::error("User '{$user->getName()}' has no central account.");
+        return [$user, $central];
+    }
+
+    /**
+     * Logs a change to the authentication log channel, as Special:BotPasswords does.
+     */
+    private static function logBotPassword(string $operation, WikiUser $user, BotPassword $bot): void
+    {
+        LoggerFactory::getInstance('authentication')->info(
+            'Bot password {op} for {user}@{app_id} succeeded',
+            [
+                'op' => $operation,
+                'user' => $user->getName(),
+                'app_id' => $bot->getAppId(),
+                'centralId' => $bot->getUserCentralId(),
+                'grants' => $bot->getGrants(),
+            ]
+        );
+    }
+
+    /**
+     * The grants of a user's bot passwords, by name, sorted by name.
+     *
+     * @return array<string,string[]>
+     */
+    private function botPasswords(int $central, bool $primary): array
+    {
+        $store = $this->services()->getBotPasswordStore();
+        $db = $primary ? $store->getPrimaryDatabase() : $store->getReplicaDatabase();
+        $rows = $db->newSelectQueryBuilder()
+            ->select(['bp_app_id', 'bp_grants'])
+            ->from('bot_passwords')
+            ->where(['bp_user' => $central])
+            ->orderBy('bp_app_id')
+            ->caller(__METHOD__)
+            ->fetchResultSet();
+        $botPasswords = [];
+        foreach ($rows as $row) {
+            /** @var stdClass $row */
+            $grants = (array) json_decode((string) $row->bp_grants, true);
+            $botPasswords[(string) $row->bp_app_id] = $grants;
+        }
+        return $botPasswords;
     }
 
     /**

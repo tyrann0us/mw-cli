@@ -92,6 +92,10 @@ if ( getenv( 'MW_CLI_TEST_SEARCH_TYPE' ) ) {
 if ( getenv( 'MW_CLI_TEST_READ_ONLY' ) ) {
 	$wgReadOnly = getenv( 'MW_CLI_TEST_READ_ONLY' );
 }
+// Bot passwords turned off, for `mw user bot-password`.
+if ( getenv( 'MW_CLI_TEST_NO_BOT_PASSWORDS' ) ) {
+	$wgEnableBotPasswords = false;
+}
 // Settings `mw site check` reports: debug output for visitors (all of it, or the toolbar behind
 // a CDN, which MediaWiki leaves out) and no $wgSecretKey.
 $wgShowExceptionDetails = getenv( 'MW_CLI_TEST_DEBUG' ) === 'all';
