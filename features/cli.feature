@@ -162,8 +162,8 @@ Feature: Run mw, get help and use global flags
     Given a file "/tmp/complete.sh" with:
       """
       . /mw-cli/bin/mw-completion.bash
-      COMP_LINE='mw cli info --fo --path=/'
-      COMP_POINT=16
+      COMP_LINE='mw cli info --form --path=/'
+      COMP_POINT=18
       _mw_complete
       echo "[${COMPREPLY[*]}]"
       COMP_LINE='mw cli info --format='
