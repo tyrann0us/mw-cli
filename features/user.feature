@@ -642,3 +642,115 @@ Feature: Manage user accounts
       """
       destroy  Logs users out everywhere.
       """
+
+  Scenario: Manage bot passwords
+    Given I run "mw user create Alice"
+    When I try "MW_CLI_TEST_NO_BOT_PASSWORDS=1 mw user bot-password list Alice"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Bot passwords are disabled ($wgEnableBotPasswords).
+      """
+    When I try "mw user bot-password list 'Maintenance script'"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: User 'Maintenance script' is a system user and can't have bot passwords.
+      """
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw user bot-password create Alice Importer"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I try "mw user bot-password create Alice ' '"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid bot name ''. Use 1 to 32 bytes a page title allows.
+      """
+    When I try "mw user bot-password create Alice 'a#b'"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid bot name 'a#b'. Use 1 to 32 bytes a page title allows.
+      """
+    When I try "mw user bot-password create Alice Importer --grants=editpage,nope"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Unknown grant 'nope'. Use one of:
+      """
+    When I run "mw user bot-password create Alice Importer --grants=editpage,createeditmovepage"
+    Then STDOUT should contain:
+      """
+      Success: Created bot password 'Importer' for user 'Alice'.
+      User name: Alice@Importer
+      Password:
+      """
+    When I try "mw user bot-password create Alice Importer"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: User 'Alice' already has bot password 'Importer'.
+      """
+    # A tool logs in with the printed password, and only with it.
+    Given I run "mw user bot-password create Alice ' Read er ' --porcelain > /tmp/password"
+    And a file "/tmp/login.php" with:
+      """
+      $password = trim( file_get_contents( '/tmp/password' ) );
+      echo MediaWiki\User\BotPassword::login( 'Alice@Read_er', $password, new MediaWiki\Request\FauxRequest() )->isGood() ? "Logged in\n" : "Failed\n";
+      echo MediaWiki\User\BotPassword::login( 'Alice@Read_er', strrev( $password ), new MediaWiki\Request\FauxRequest() )->isGood() ? "Logged in\n" : "Failed\n";
+      """
+    When I run "mw maint eval < /tmp/login.php"
+    Then STDOUT should contain:
+      """
+      Logged in
+
+      Failed
+      """
+    When I run "mw user bot-password list Alice --format=csv"
+    Then STDOUT should be:
+      """
+      name,grants
+      Importer,"basic, editpage, createeditmovepage"
+      Read_er,basic
+      """
+    When I try "mw user bot-password delete Alice"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Give bot names or --all.
+      """
+    When I try "mw user bot-password delete Alice Importer Nope"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: User 'Alice' has no bot password 'Nope'.
+      """
+    When I run "mw user bot-password delete Alice Importer Importer"
+    Then STDOUT should be:
+      """
+      Success: Deleted bot password 'Importer' of user 'Alice'.
+      """
+    When I run "mw user bot-password delete Alice 'Read er'"
+    Then STDOUT should be:
+      """
+      Success: Deleted bot password 'Read_er' of user 'Alice'.
+      """
+    Given I run "mw user bot-password create Alice Reader"
+    When I run "mw user bot-password delete Alice --all"
+    Then STDOUT should be:
+      """
+      Success: Deleted bot password 'Reader' of user 'Alice'.
+      """
+    When I run "mw user bot-password delete Alice --all"
+    Then STDERR should contain:
+      """
+      Warning: User 'Alice' has no bot passwords.
+      """
+    When I run "mw user bot-password list Alice --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
