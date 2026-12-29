@@ -92,6 +92,16 @@ if ( getenv( 'MW_CLI_TEST_SEARCH_TYPE' ) ) {
 if ( getenv( 'MW_CLI_TEST_READ_ONLY' ) ) {
 	$wgReadOnly = getenv( 'MW_CLI_TEST_READ_ONLY' );
 }
+// A namespace that search engines may not index, or all of them, for `mw sitemap generate`.
+if ( getenv( 'MW_CLI_TEST_NOINDEX' ) === 'all' ) {
+	$wgDefaultRobotPolicy = 'noindex,nofollow';
+} elseif ( getenv( 'MW_CLI_TEST_NOINDEX' ) !== false ) {
+	$wgNamespaceRobotPolicies[(int)getenv( 'MW_CLI_TEST_NOINDEX' )] = 'noindex,follow';
+}
+// A wiki that anonymous users can't read.
+if ( getenv( 'MW_CLI_TEST_PRIVATE' ) ) {
+	$wgGroupPermissions['*']['read'] = false;
+}
 // Settings `mw site check` reports: debug output for visitors (all of it, or the toolbar behind
 // a CDN, which MediaWiki leaves out) and no $wgSecretKey.
 $wgShowExceptionDetails = getenv( 'MW_CLI_TEST_DEBUG' ) === 'all';
