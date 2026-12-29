@@ -90,3 +90,91 @@ Feature: Manage Cargo tables
       """
       Error: The Cargo table 'Books' has a replacement table that wasn't switched in.
       """
+
+  Scenario: List Cargo tables and fields and query them
+    When I try "mw cargo tables"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: mw cargo tables needs the Cargo extension.
+      """
+    Given a file "/tmp/book-template.wiki" with:
+      """
+      <noinclude>{{#cargo_declare:_table=Books|Author=String|Year=Integer|Tags=List (,) of String|Finished=Date}}</noinclude><includeonly>{{#cargo_store:_table=Books|Author={{{author|}}}|Year={{{year|}}}|Tags={{{tags|}}}|Finished={{{finished|}}}}}</includeonly>
+      """
+    When I run "MW_CLI_TEST_CARGO=1 mw maint update --quick"
+    And I run "MW_CLI_TEST_CARGO=1 mw cargo tables"
+    Then STDOUT should be:
+      """
+      name	rows	fields
+      """
+    When I run "MW_CLI_TEST_CARGO=1 mw page create Template:Book < /tmp/book-template.wiki"
+    And I run "echo '{{Book|author=Ursula & Co|year=1974|tags=space,anarchy|finished=2020-05-01}}' | MW_CLI_TEST_CARGO=1 mw page create Dispossessed"
+    And I run "echo '{{Book|author=Octavia|year=1979}}' | MW_CLI_TEST_CARGO=1 mw page create Kindred"
+    And I run "MW_CLI_TEST_CARGO=1 mw --quiet cargo recreate Books"
+    And I run "MW_CLI_TEST_CARGO=1 mw cargo tables --format=csv"
+    Then STDOUT should be:
+      """
+      name,rows,fields
+      Books,2,4
+      """
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo fields Books --format=csv"
+    Then STDOUT should be:
+      """
+      name,type,list
+      Author,String,false
+      Year,Integer,false
+      Tags,String,true
+      Finished,Date,false
+      """
+    When I try "MW_CLI_TEST_CARGO=1 mw cargo fields Movies"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Unknown Cargo table 'Movies'.
+      """
+    # Values come out as stored, not escaped for HTML, and only the fields asked for.
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields=_pageName=Book,Author,Year,Tags,Finished --order-by=Year --format=csv"
+    Then STDOUT should be:
+      """
+      Book,Author,Year,Tags,Finished
+      Dispossessed,"Ursula & Co",1974,"space,anarchy",2020-05-01
+      Kindred,Octavia,1979,,
+      """
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields=Author --where='Year > 1975' --format=json"
+    Then STDOUT should be:
+      """
+      [{"Author":"Octavia"}]
+      """
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields='Author,COUNT(*)=Count' --group-by=Author --order-by='Author DESC' --limit=1 --field=Author"
+    Then STDOUT should be:
+      """
+      Ursula & Co
+      """
+    And STDERR should contain:
+      """
+      Warning: There are more results than shown.
+      """
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields=Author --limit=2 --format=count"
+    Then STDOUT should be:
+      """
+      2
+      """
+
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --where='Year > 2000' --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
+    When I try "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields=Books.Author,Author"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Fields share the alias 'Author'. Give each its own.
+      """
+    When I try "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Movies"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Table Movies not found.
+      """
