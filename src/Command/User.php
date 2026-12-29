@@ -40,6 +40,7 @@ class User extends Command
 {
     public const GROUPS = [
         '2fa' => 'Manages two-factor authentication.',
+        'session' => 'Manages login sessions.',
     ];
 
     public const NAMES = [
@@ -47,6 +48,7 @@ class User extends Command
         'removeGroup' => 'remove-group',
         'assignGroups' => 'set-group',
         'listRights' => 'list-rights',
+        'sessionDestroy' => 'session destroy',
         'twoFaDisable' => '2fa disable',
     ];
 
@@ -679,6 +681,54 @@ class User extends Command
             Runner::confirm("Remove user '{$user->getName()}' from all groups?", $assocArgs);
         }
         $this->saveGroups($user, $add, $remove, $assocArgs, true);
+    }
+
+    /**
+     * Logs users out everywhere.
+     *
+     * Ends all sessions of each user, on every device, including those kept by "Keep me logged
+     * in". The users have to log in again. Bot passwords and OAuth grants keep working and can
+     * open new sessions.
+     *
+     * ## OPTIONS
+     *
+     * <user>...
+     * : User names, or IDs if no user has that name.
+     *
+     * ## EXAMPLES
+     *
+     *     mw user session destroy Alice
+     *     mw user session destroy Alice Bob
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function sessionDestroy(array $args, array $assocArgs): void
+    {
+        $this->failIfReadOnly();
+        $users = [];
+        // All checked before the first user is logged out; each user only once.
+        foreach ($args as $arg) {
+            $user = $this->existing($arg);
+            // System users have no token to change. Temporary accounts have no password, so
+            // their owners could never log in again.
+            if ($user->isSystemUser() || $user->isTemp()) {
+                $kind = $user->isTemp() ? 'a temporary account' : 'a system user';
+                Runner::error("User '{$user->getName()}' is $kind and can't log in.");
+            }
+            $users[$user->getId()] = $user->getId();
+        }
+        $factory = $this->services()->getUserFactory();
+        foreach ($users as $id) {
+            // Freshly from the primary just before saving the new token, which fails on a user
+            // row that changed since it was loaded.
+            $user = $factory->newFromId($id);
+            $user->load(IDBAccessObject::READ_LATEST);
+            // Changes the user's token, which every session and "Keep me logged in" cookie is
+            // checked against, and lets each session provider end what it stores itself.
+            $this->sessionManager()->invalidateSessionsForUser($user);
+            Runner::success("Destroyed all sessions of user '{$user->getName()}'.");
+        }
     }
 
     /**

@@ -580,3 +580,65 @@ Feature: Manage user accounts
       """
       disable  Disables two-factor authentication for a user through OATHAuth.
       """
+
+  Scenario: Destroy all sessions of users
+    Given I run "mw user create Alice"
+    And I run "mw user create Bob"
+    And a file "/tmp/token.sql" with:
+      """
+      UPDATE user SET user_token = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' WHERE user_name IN ('Alice', 'Bob');
+      """
+    And a file "/tmp/tokens.sql" with:
+      """
+      SELECT user_name, user_token FROM user WHERE user_name IN ('Alice', 'Bob') ORDER BY user_name;
+      """
+    And I run "mw maint sql /tmp/token.sql"
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw user session destroy Alice"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I try "mw user session destroy Alice 'Maintenance script'"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: User 'Maintenance script' is a system user and can't log in.
+      """
+    When I try "mw user session destroy Alice Nobody"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: User 'Nobody' doesn't exist.
+      """
+    # Nobody fails before Alice is logged out.
+    When I run "mw maint sql /tmp/tokens.sql"
+    Then STDOUT should contain:
+      """
+      stdClass Object
+      (
+          [user_name] => Alice
+          [user_token] => aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      )
+      stdClass Object
+      (
+          [user_name] => Bob
+          [user_token] => aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      )
+      """
+    When I run "mw user session destroy Alice Bob Alice"
+    Then STDOUT should be:
+      """
+      Success: Destroyed all sessions of user 'Alice'.
+      Success: Destroyed all sessions of user 'Bob'.
+      """
+    When I run "mw maint sql /tmp/tokens.sql"
+    Then STDOUT should not contain:
+      """
+      aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      """
+    When I run "mw help user session"
+    Then STDOUT should contain:
+      """
+      destroy  Logs users out everywhere.
+      """
