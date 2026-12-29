@@ -37,6 +37,13 @@ if ( getenv( 'MW_CLI_TEST_TMP_DIRECTORY' ) ) {
 if ( getenv( 'MW_CLI_TEST_MAX_UPLOAD' ) ) {
 	$wgMaxUploadSize = (int) getenv( 'MW_CLI_TEST_MAX_UPLOAD' );
 }
+// A purge that fails with an exception for the page whose DB key MW_CLI_TEST_FAIL_PURGE names, as
+// a file whose handler can't read it would.
+$wgHooks['ArticlePurge'][] = static function ( $page ) {
+	if ( $page->getTitle()->getDBkey() === getenv( 'MW_CLI_TEST_FAIL_PURGE' ) ) {
+		throw new RuntimeException( 'Test purge failure' );
+	}
+};
 // An extension that refuses every upload in the UploadVerifyUpload hook, which only runs during
 // the upload itself.
 $wgHooks['UploadVerifyUpload'][] = static function ( $upload, $user, $props, $comment, $text, &$error ) {

@@ -1,4 +1,4 @@
-Feature: Import files into the wiki
+Feature: Manage the wiki's files
 
   Background:
     Given a wiki
@@ -293,4 +293,127 @@ Feature: Import files into the wiki
       """
       Imported file '-' as 'File:Remote.png'.
       Success: Imported 1 of 1 file.
+      """
+
+  Scenario: Files are listed with their latest version
+    When I run "mw user create Alice"
+    And I run "mw --user=Admin media import /tmp/media/red.png"
+    And I run "mw --user=Alice media import /tmp/media/clear.png"
+    And I run "mw media list --fields=name,size,mime,width,height,user"
+    Then STDOUT should be:
+      """
+      name	size	mime	width	height	user
+      Clear.png	68	image/png	1	1	Alice
+      Red.png	70	image/png	1	1	Admin
+      """
+    When I run "mw media list --fields=name,timestamp --limit=1"
+    Then STDOUT should be like:
+      """
+      name	timestamp
+      Clear.png	{timestamp}
+      """
+    When I run "mw media list --mime=image/png --author=Alice --field=name"
+    Then STDOUT should be:
+      """
+      Clear.png
+      """
+    When I run "mw media list --mime='image/*' --format=count"
+    Then STDOUT should be:
+      """
+      2
+      """
+    When I run "mw media list --mime=text --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
+    When I run "mw media list --author=Nobody --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
+    When I try "mw media list --mime=image/png/x"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid MIME type 'image/png/x'.
+      """
+
+  Scenario: The pages that show a file are listed
+    When I run "mw media import /tmp/media/red.png"
+    And I run "echo '[[File:Red.png|thumb|A dot]]' | mw page create Gallery"
+    And I run "echo '[[Media:Red.png]]' | mw page create Template:Show"
+    And I run "echo '{{Show}}' | mw page create Uses"
+    # A link to the description page doesn't show the file.
+    And I run "echo '[[:File:Red.png]]' | mw page create Mention"
+    And I run "mw media usage Red.png --field=title"
+    Then STDOUT should be:
+      """
+      Gallery
+      Uses
+      Template:Show
+      """
+    When I run "mw media usage File:Red.png --namespace=Template --fields=title,namespace"
+    Then STDOUT should be:
+      """
+      title	namespace
+      Template:Show	10
+      """
+    When I try "mw media usage Help:Red.png"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid file name 'Help:Red.png'.
+      """
+
+  Scenario: Files get their metadata from their stored files again
+    When I run "mw media import /tmp/media/red.png /tmp/media/clear.png"
+    Given a file "/tmp/width.sql" with:
+      """
+      UPDATE image SET img_width = 5 WHERE img_name = 'Red.png';
+      """
+    When I run "mw maint sql /tmp/width.sql"
+    And I run "mw media regenerate Red.png File:Red.png"
+    Then STDOUT should be:
+      """
+      1/1 Regenerated 'File:Red.png'.
+      Success: Regenerated 1 of 1 files.
+      """
+    When I run "mw media list --mime=image --fields=name,width"
+    Then STDOUT should be:
+      """
+      name	width
+      Clear.png	1
+      Red.png	1
+      """
+    When I try "mw media regenerate Missing.png"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: File 'Missing.png' doesn't exist.
+      """
+    When I try "mw media regenerate"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: No answer on stdin. Pass --yes to run without confirmation.
+      """
+    When I try "MW_CLI_TEST_FAIL_PURGE=Red.png mw media regenerate Red.png"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Warning: Skipped file 'File:Red.png': Test purge failure.
+      Error: Only regenerated 0 of 1 files.
+      """
+    When I run "find /var/www/html/images -name Clear.png -delete"
+    And I try "mw media regenerate --yes"
+    Then the return code should be 1
+    And STDOUT should be:
+      """
+      2/2 Regenerated 'File:Red.png'.
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped file 'File:Clear.png': its stored file is missing.
+      Error: Only regenerated 1 of 2 files.
       """

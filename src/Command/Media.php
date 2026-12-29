@@ -5,22 +5,33 @@ declare(strict_types=1);
 namespace MwCli\Command;
 
 use File;
+use Generator;
+use LocalFile;
+use MediaWiki\FileRepo\File\FileSelectQueryBuilder;
+use MediaWiki\Linker\LinksMigration;
 use MediaWiki\MainConfigNames;
+use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MwCli\Command;
 use MwCli\Download;
 use MwCli\FileUpload;
+use MwCli\Formatter;
 use MwCli\Runner;
 use StatusValue;
+use stdClass;
+use Throwable;
 use UploadBase;
 use Wikimedia\FileBackend\FSFile\TempFSFile;
 use Wikimedia\Rdbms\IDBAccessObject;
 
 /**
- * Imports files into the wiki.
+ * Manages the wiki's files.
  */
 class Media extends Command
 {
+    /** Files per query of list and regenerate. */
+    private const LIST_BATCH = 500;
+
     /**
      * Uploads files to the wiki: local files, files from URLs, or a file from stdin.
      *
@@ -122,6 +133,229 @@ class Media extends Command
         $skips = $skipped ? ", $skipped skipped" : '';
         $failed && Runner::error("No files imported ($failed failed$skips).");
         $this->upload($plan, $performer, $assocArgs);
+    }
+
+    /**
+     * Lists the wiki's files.
+     *
+     * Files are sorted by name. Size, type, user and timestamp are those of each file's latest
+     * version.
+     *
+     * ## OPTIONS
+     *
+     * [--mime=<type>]
+     * : Only files of this MIME type, e.g. image/png, or of this major type, e.g. image or
+     * image/*.
+     *
+     * [--author=<username>]
+     * : Only files whose latest version this user uploaded.
+     *
+     * [--limit=<n>]
+     * : List at most this many files.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: name, size (in bytes), mime, width and height (in pixels,
+     * 0 for files without them), user and timestamp (of the upload). Default: all.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw media list --mime=image --fields=name,width,height
+     *     mw media list --author=Alice --field=name
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function list(array $args, array $assocArgs): void
+    {
+        $fields = ['name', 'size', 'mime', 'width', 'height', 'user', 'timestamp'];
+        Formatter::items($this->files($assocArgs, $this->limit($assocArgs)), $assocArgs, $fields);
+    }
+
+    /**
+     * Refreshes the metadata of files from their stored files and purges their thumbnails.
+     *
+     * The pages that show a file are purged too, through the job queue, so they get new
+     * thumbnails. Without file names, every file is regenerated after a confirmation. A file
+     * whose stored file is missing, or that fails, is skipped with a warning, and the command
+     * exits with 1 at the end.
+     *
+     * ## OPTIONS
+     *
+     * [<file>...]
+     * : File names, with or without the File: prefix.
+     *
+     * [--yes]
+     * : Don't ask for confirmation before regenerating every file.
+     *
+     * ## EXAMPLES
+     *
+     *     mw media regenerate Red.png File:Logo.svg
+     *     mw media regenerate --yes
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function regenerate(array $args, array $assocArgs): void
+    {
+        $repo = $this->services()->getRepoGroup()->getLocalRepo();
+        $titles = $this->services()->getTitleFactory();
+        $files = [];
+        foreach ($args as $name) {
+            $title = $titles->newFromText($name, NS_FILE);
+            $title?->inNamespace(NS_FILE) && $repo->newFile($title)?->exists()
+                || Runner::error("File '$name' doesn't exist.");
+            $files[$title->getPrefixedText()] = $title;
+        }
+        $this->failIfStorageReadOnly();
+        if (!$files) {
+            foreach ($this->files([], null) as $row) {
+                $title = $titles->makeTitle(NS_FILE, strtr($row['name'], ' ', '_'));
+                $files[$title->getPrefixedText()] = $title;
+            }
+            $all = self::plural(count($files), 'file');
+            Runner::confirm("Regenerate all $all?", $assocArgs);
+        }
+        $total = count($files);
+        $done = 0;
+        $i = 0;
+        foreach ($files as $name => $title) {
+            $i++;
+            $file = $repo->newFile($title);
+            if (!$file instanceof LocalFile || !$repo->fileExists((string) $file->getPath())) {
+                Runner::warning("Skipped file '$name': its stored file is missing.");
+                continue;
+            }
+            // Media handlers and file backends can throw on a broken file; the others go on.
+            try {
+                $file->upgradeRow();
+                // Also purges the thumbnails of old versions and the pages that show the file.
+                $this->services()->getWikiPageFactory()->newFromTitle($title)->doPurge();
+            } catch (Throwable $error) {
+                Runner::warning("Skipped file '$name': " . rtrim($error->getMessage(), '.') . '.');
+                continue;
+            }
+            $done++;
+            Runner::progress("$i/$total Regenerated '$name'.");
+        }
+        $done === $total || Runner::error("Only regenerated $done of $total files.");
+        Runner::success("Regenerated $done of $total files.");
+    }
+
+    /**
+     * Lists the pages that show a file.
+     *
+     * Pages count if they show or link to the file with [[File:…]] or [[Media:…]], also through
+     * a template. `mw backlinks` lists the links to its description page, written [[:File:…]].
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : File name, with or without the File: prefix.
+     *
+     * [--namespace=<ns>]
+     * : Only list pages in this namespace: a number (0 for main) or a name.
+     *
+     * [--limit=<n>]
+     * : List at most this many pages.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml, ids or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: id, title, namespace. Default: id, title.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw media usage Red.png
+     *     mw media usage File:Logo.svg --namespace=Help --field=title
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function usage(array $args, array $assocArgs): void
+    {
+        // `mw backlinks` on the file links table.
+        (new class ($this->cli) extends Backlinks {
+            protected const TABLE = 'imagelinks';
+            protected const FROM = 'il_from';
+            protected const DEFAULT_NAMESPACE = NS_FILE;
+
+            protected function conditions(Title $target): array
+            {
+                $target->inNamespace(NS_FILE) || Runner::error("Invalid file name '$target'.");
+                // MediaWiki 1.43 has no link targets for file links.
+                return isset(LinksMigration::$mapping[self::TABLE])
+                    ? parent::conditions($target) : ['il_to' => $target->getDBkey()];
+            }
+        })($args, $assocArgs);
+    }
+
+    /**
+     * Yields the files for list and regenerate, sorted by name, in batches that each continue
+     * after the last file of the one before.
+     *
+     * @param array<string,string|bool> $assocArgs
+     * @return Generator<int,array<string,mixed>>
+     */
+    private function files(array $assocArgs, ?int $limit): Generator
+    {
+        $db = $this->services()->getConnectionProvider()->getReplicaDatabase();
+        // From MediaWiki 1.44 on, the builder can read the new file tables through a subquery
+        // whose columns have the old names, so these conditions work with both.
+        $query = FileSelectQueryBuilder::newForFile($db, ['omit-lazy'])
+            ->orderBy('img_name')
+            ->caller(__METHOD__);
+        $mime = $assocArgs['mime'] ?? null;
+        $mime === null || $query->andWhere(self::mimeCondition((string) $mime));
+        if (isset($assocArgs['author'])) {
+            $name = $this->userName('author', (string) $assocArgs['author']);
+            $actor = $this->services()->getActorStore()->findActorIdByName($name, $db);
+            $query->andWhere(['img_actor' => $actor ?? 0]);
+        }
+        $after = null;
+        $count = 0;
+        do {
+            $batch = clone $query;
+            $after === null || $batch->andWhere($db->buildComparison('>', ['img_name' => $after]));
+            $size = $limit === null ? self::LIST_BATCH : min(self::LIST_BATCH, $limit - $count);
+            $result = $batch->limit($size)->fetchResultSet();
+            foreach ($result as $row) {
+                /** @var stdClass $row */
+                yield [
+                    'name' => strtr($row->img_name, '_', ' '),
+                    'size' => (int) $row->img_size,
+                    'mime' => "$row->img_major_mime/$row->img_minor_mime",
+                    'width' => (int) $row->img_width,
+                    'height' => (int) $row->img_height,
+                    'user' => $row->img_user_text,
+                    'timestamp' => self::timestamp($row->img_timestamp),
+                ];
+                $after = $row->img_name;
+                $count++;
+            }
+        } while ($result->numRows() === $size && ($limit === null || $count < $limit));
+    }
+
+    /**
+     * The condition for --mime: a full type, or a major type alone or with /*.
+     *
+     * @return array<string,string>
+     */
+    private static function mimeCondition(string $mime): array
+    {
+        preg_match('~^([a-z0-9.+-]+)(?:/([a-z0-9.+-]+|\*))?$~i', $mime, $match)
+            || Runner::error("Invalid MIME type '$mime'.");
+        $minor = ($match[2] ?? '*') === '*' ? [] : ['img_minor_mime' => strtolower($match[2])];
+        return ['img_major_mime' => strtolower($match[1])] + $minor;
     }
 
     /**
