@@ -36,6 +36,55 @@ class Media extends Command
     private const LIST_BATCH = 500;
 
     /**
+     * Prints the latest version of a file.
+     *
+     * Writes the stored file to stdout, or to --file. Redirect stdout to fetch a file from a remote
+     * wiki: with an alias or --ssh, --file is a path on the wiki's host.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : File name, with or without the File: prefix.
+     *
+     * [--file=<path>]
+     * : Write the file to this path on the wiki's host instead of stdout.
+     *
+     * ## EXAMPLES
+     *
+     *     mw media get Red.png --file=red.png
+     *     mw @prod media get File:Logo.svg > logo.svg
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function get(array $args, array $assocArgs): void
+    {
+        $repo = $this->services()->getRepoGroup()->getLocalRepo();
+        $title = $this->services()->getTitleFactory()->newFromText($args[0], NS_FILE);
+        $file = $title?->inNamespace(NS_FILE) ? $repo->findFile($title, ['latest' => true]) : false;
+        $file || Runner::error("File '{$args[0]}' doesn't exist.");
+        $target = isset($assocArgs['file']) ? (string) $assocArgs['file'] : null;
+        $this->checkFile($target);
+        $name = $file->getTitle()->getPrefixedText();
+        // A local path for the stored file; a copy for a remote file backend.
+        $stored = $repo->getBackend()->getLocalReference(['src' => $file->getPath()]);
+        $stored || Runner::error("File '$name': its stored file is missing.");
+        $source = $stored->getPath();
+        // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- Reported below.
+        if ($target === null) {
+            // Notices would end up inside the file's bytes.
+            // phpcs:ignore WordPress.PHP.IniSet.display_errors_Disallowed -- not WordPress
+            ini_set('display_errors', 'stderr');
+            @copy($source, 'php://stdout') || Runner::error("Can't write to stdout.");
+            return;
+        }
+        self::replaceFile($target, static fn (string $temp): bool => @copy($source, $temp))
+            || Runner::error("Can't write '$target'.");
+        // phpcs:enable
+        Runner::success("Saved '$name' to '$target'.");
+    }
+
+    /**
      * Uploads files to the wiki: local files, files from URLs, or a file from stdin.
      *
      * Each file goes through MediaWiki's upload checks, gets a file description page, and shows
