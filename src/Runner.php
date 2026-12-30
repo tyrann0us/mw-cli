@@ -112,6 +112,15 @@ class Runner
     }
 
     /**
+     * @return string[] Alias names from the config files, such as @prod.
+     */
+    public function aliases(): array
+    {
+        [$config] = Config::load($this->cwd, $this->home);
+        return preg_grep('/^@/', array_keys(array_filter($config, 'is_array'))) ?: [];
+    }
+
+    /**
      * @return string[] Config files that were read.
      */
     public function configFiles(): array

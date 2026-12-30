@@ -21,7 +21,11 @@ fi
 # The shell cuts the line at the cursor: COMP_POINT counts in the same units as the substring.
 _mw_complete() {
 	local IFS=$'\n'
-	COMPREPLY=($(mw cli completions --line="${COMP_LINE:0:$COMP_POINT}" 2>/dev/null))
+	local line="${COMP_LINE:0:$COMP_POINT}"
+	COMPREPLY=($(mw cli completions --line="$line" 2>/dev/null))
+	# bash splits words at "@" too, and replaces only the part after it ($2): drop the rest.
+	local word="${line##*[[:space:]]}"
+	COMPREPLY=("${COMPREPLY[@]#"${word%"$2"}"}")
 	if [ ${#COMPREPLY[@]} -gt 0 ] && type compopt >/dev/null 2>&1; then
 		compopt -o nospace
 	fi

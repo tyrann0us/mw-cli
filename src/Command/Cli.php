@@ -49,7 +49,8 @@ class Cli extends Command
     /**
      * Prints the completions for a partly typed command line, one per line.
      *
-     * Completes commands, subcommands and options, also those of installed command packages.
+     * Completes aliases, commands, subcommands and options, also those of installed command
+     * packages.
      * Commands and flags end in a space, options that take a value in "=". The script
      * bin/mw-completion.bash calls it for bash and zsh; the README says how to load it.
      *
@@ -86,14 +87,22 @@ class Cli extends Command
         }
         $positional = [];
         $used = [];
+        $alias = false;
         foreach (array_slice($words, 1) as $word) {
             match (true) {
                 str_starts_with($word, '--') => $used[] = explode('=', substr($word, 2))[0],
-                str_starts_with($word, '@') => null,
+                str_starts_with($word, '@') => $alias = true,
                 default => $positional[] = $word,
             };
         }
-        foreach ($this->completionsFor($positional, $current) as $completion) {
+        $completions = $this->completionsFor($positional, $current);
+        if (!$positional && !$alias) {
+            // An alias goes before the command, and only one.
+            $aliases = $this->cli->aliases();
+            $aliases = array_map(static fn (string $name): string => "$name ", $aliases);
+            $completions = [...$aliases, ...$completions];
+        }
+        foreach ($completions as $completion) {
             $done = in_array(substr(rtrim($completion, ' ='), 2), $used, true);
             if (!$done && str_starts_with($completion, $current)) {
                 Runner::line($completion);

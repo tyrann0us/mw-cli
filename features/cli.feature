@@ -164,18 +164,28 @@ Feature: Run mw, get help and use global flags
       . /mw-cli/bin/mw-completion.bash
       COMP_LINE='mw cli info --form --path=/'
       COMP_POINT=18
-      _mw_complete
+      _mw_complete mw --form info
       echo "[${COMPREPLY[*]}]"
       COMP_LINE='mw cli info --format='
       COMP_POINT=21
-      _mw_complete
+      _mw_complete mw '' =
+      echo "[${COMPREPLY[*]}]"
+      COMP_LINE='mw @lo'
+      COMP_POINT=6
+      _mw_complete mw lo @
       echo "[${COMPREPLY[*]}]"
       """
-    When I run "bash /tmp/complete.sh"
+    And a file "/tmp/complete/mw.ini" with:
+      """
+      [@local]
+      path = /var/www/html
+      """
+    When I run "cd /tmp/complete && bash /tmp/complete.sh"
     Then STDOUT should be:
       """
       [--format=]
       []
+      [local ]
       """
 
   Scenario: Show the mw version and environment
@@ -271,6 +281,16 @@ Feature: Run mw, get help and use global flags
     And STDERR should contain:
       """
       Error: Alias '@nope' not found.
+      """
+    When I run "cd /tmp/project && mw cli completions --line='mw --quiet @' | sed 's/ $/_/'"
+    Then STDOUT should be:
+      """
+      @local_
+      @remote_
+      """
+    When I run "cd /tmp/project && mw cli completions --line='mw @local @'"
+    Then STDOUT should be:
+      """
       """
     # Completion stays local, even with an alias that runs mw over SSH.
     When I run "cd /tmp/project && mw @remote cli completions --line='mw cli ver' | sed 's/ $/_/'"
