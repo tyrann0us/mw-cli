@@ -462,3 +462,42 @@ Feature: Manage the wiki's files
       Warning: Skipped file 'File:Clear.png': its stored file is missing.
       Error: Only regenerated 1 of 2 files.
       """
+
+  Scenario: Deleting a file page deletes the file and its old versions
+    When I run "mw media import /tmp/media/red.png --title=Dot.png && sleep 1 && mw media import /tmp/media/clear.png --title=Dot.png --overwrite"
+    # Nothing is deleted when the wiki is read-only.
+    And I run "echo a | mw page create Foo"
+    And I try "MW_CLI_TEST_READ_ONLY=Maintenance mw page delete Foo File:Dot.png --yes"
+    Then STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I run "mw page get Foo"
+    # The page deletion is undone when the file can't be deleted.
+    And I try "MW_CLI_TEST_DELETED_DIRECTORY=/proc/nope mw page delete File:Dot.png --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Could not create directory
+      """
+    When I run "mw page get File:Dot.png && mw media list --field=name"
+    Then STDOUT should contain:
+      """
+      Dot.png
+      """
+    When I run "mw page delete File:Dot.png --yes --reason=Gone"
+    Then STDOUT should be:
+      """
+      Success: Deleted page 'File:Dot.png' and its file.
+      """
+    When I run "mw media list --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
+    When I run "mw page undelete File:Dot.png --yes"
+    And I run "mw media list --field=name"
+    Then STDOUT should be:
+      """
+      Dot.png
+      """
