@@ -93,7 +93,12 @@ class Runner
         $name = $name === 'help' ? $this->args[1] ?? null : $name;
         $dir = $this->packagesDirOrNull();
         $skip = $this->flag('ssh') !== null || !empty($this->global['skip-packages']);
-        if ($dir !== null && !$skip && ($name === null || !isset($this->commands[$name]))) {
+        // `mw cli completions` completes the packages' commands too.
+        $needed = $name === null || !isset($this->commands[$name]) || $this->isCompletion();
+        // Candidates are read from stdout, so a package's notices go to stderr.
+        // phpcs:ignore WordPress.PHP.IniSet.display_errors_Disallowed -- not WordPress
+        $this->isCompletion() && ini_set('display_errors', 'stderr');
+        if ($dir !== null && !$skip && $needed) {
             $this->addCommands(Package::commands($dir), 'Package');
         }
     }
@@ -104,6 +109,15 @@ class Runner
     public function commands(): array
     {
         return $this->commands;
+    }
+
+    /**
+     * @return string[] Alias names from the config files, such as @prod.
+     */
+    public function aliases(): array
+    {
+        [$config] = Config::load($this->cwd, $this->home);
+        return preg_grep('/^@/', array_keys(array_filter($config, 'is_array'))) ?: [];
     }
 
     /**
@@ -150,7 +164,8 @@ class Runner
     public function sshCommand(?bool $tty = null): ?string
     {
         $ssh = $this->flag('ssh');
-        if ($ssh === null) {
+        // Completion runs on every Tab press: locally, with no SSH connection to wait for.
+        if ($ssh === null || $this->isCompletion()) {
             return null;
         }
         // ponytail: [user@]host[:port][/path] only; add docker:/vagrant: schemes when asked.
@@ -209,6 +224,11 @@ class Runner
             self::warning("$source command '$name' ($class) is ignored: the name is taken.");
         }
         $this->commands += $commands;
+    }
+
+    private function isCompletion(): bool
+    {
+        return ($this->args[0] ?? '') === 'cli' && ($this->args[1] ?? '') === 'completions';
     }
 
     public function isJobRun(): bool
