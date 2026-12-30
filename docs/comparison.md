@@ -29,7 +29,7 @@ Other command-line tools for MediaWiki talk to a wiki through its web API, deplo
 | Fix double and broken redirects | ✓ ([`redirect list`](commands/redirect/list.html), [`redirect fix`](commands/redirect/fix.html)) | – | – | – | ✓ | – | – | fixDoubleRedirects |
 | Spam cleanup (links, a user's pages) | ✓ ([`spam cleanup`](commands/spam/cleanup.html)) | – | – | – | ✓ | – | – | cleanupSpam, nukePage |
 | Upload files | ✓ ([`media import`](commands/media/import.html)) | ✓ | ✓ | – | ✓ | – | – | importImages |
-| List, download, delete files, file usage | ✓ ([`media list`](commands/media/list.html), [`media usage`](commands/media/usage.html)) | ✓ | – | – | ✓ | – | – | – |
+| List, download, delete files, file usage | ✓ ([`media list`](commands/media/list.html), [`media get`](commands/media/get.html), [`page delete`](commands/page/delete.html), [`media usage`](commands/media/usage.html)) | ✓ | – | – | ✓ | – | – | – |
 | Regenerate thumbnails and file metadata | ✓ ([`media regenerate`](commands/media/regenerate.html)) | – | – | – | – | – | – | refreshImageMetadata |
 | Users: create, update, groups, rename, delete | ✓ ([`user`](commands/user.html)) | – | – | – | – | – | – | createAndPromote, changePassword |
 | Log out a user everywhere | ✓ ([`user session destroy`](commands/user/session/destroy.html)) | – | – | – | – | – | – | invalidateUserSessions |
