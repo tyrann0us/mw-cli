@@ -371,6 +371,17 @@ abstract class Command
     }
 
     /**
+     * Ends the command if the wiki, or its file storage on its own (e.g. during maintenance),
+     * is read-only.
+     */
+    protected function failIfStorageReadOnly(): void
+    {
+        $this->failIfReadOnly();
+        $reason = $this->services()->getRepoGroup()->getLocalRepo()->getReadOnlyReason();
+        $reason === false || Runner::error(self::readOnlyMessage((string) $reason));
+    }
+
+    /**
      * Runs a maintenance script through maintenance/run.php in a PHP process of its own, quiet
      * under --quiet. If the script fails, the command ends with the script's exit code.
      *

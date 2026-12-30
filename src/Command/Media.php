@@ -26,6 +26,9 @@ use Wikimedia\Rdbms\IDBAccessObject;
 
 /**
  * Manages the wiki's files.
+ *
+ * To delete a file, delete its page with `mw page delete File:<name>`, which deletes the file and
+ * its old versions, too.
  */
 class Media extends Command
 {
@@ -375,17 +378,6 @@ class Media extends Command
         if (isset($assocArgs['title']) && count($args) > 1) {
             Runner::error('--title works only with a single file.');
         }
-    }
-
-    /**
-     * Ends the command if the wiki, or its file storage on its own (e.g. during maintenance),
-     * is read-only.
-     */
-    private function failIfStorageReadOnly(): void
-    {
-        $this->failIfReadOnly();
-        $reason = $this->services()->getRepoGroup()->getLocalRepo()->getReadOnlyReason();
-        $reason === false || Runner::error(self::readOnlyMessage((string) $reason));
     }
 
     /**
