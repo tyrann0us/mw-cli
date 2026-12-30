@@ -145,36 +145,13 @@ class Export extends Command
                 continue;
             }
             $file = "$dir/$fileName";
-            $written = self::write($file, $text);
+            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Warned below.
+            $write = static fn (string $temp): bool => @file_put_contents($temp, $text) !== false;
+            $written = self::replaceFile($file, $write);
             $written || Runner::warning("Skipped page '$name': can't write '$file'.");
             $count += $written ? 1 : 0;
         }
         Runner::success('Exported ' . self::plural($count, 'page') . " to '$dir'.");
-    }
-
-    /**
-     * Writes the file through a temporary one that replaces it, so that a link of that name,
-     * which could point anywhere, is replaced and not followed.
-     */
-    private static function write(string $file, string $text): bool
-    {
-        $temp = dirname($file) . '/.mw-cli-' . bin2hex(random_bytes(8));
-        // phpcs:disable WordPress.PHP.NoSilencedErrors.Discouraged -- The caller warns.
-        $written = @file_put_contents($temp, $text, LOCK_EX) !== false && @rename($temp, $file);
-        // phpcs:enable
-        $written || !is_file($temp) || unlink($temp);
-        return $written;
-    }
-
-    private function checkFile(?string $file): void
-    {
-        if ($file === null) {
-            return;
-        }
-        $directory = is_file($file) ? $file : dirname($file);
-        if (is_dir($file) || !is_writable($directory)) {
-            Runner::error("Can't write '$file'.");
-        }
     }
 
     /**

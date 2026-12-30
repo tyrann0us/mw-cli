@@ -295,6 +295,51 @@ Feature: Manage the wiki's files
       Success: Imported 1 of 1 file.
       """
 
+  Scenario: A file is written to stdout or to a file
+    When I run "mw media import /tmp/media/red.png --title=Dot.png && sleep 1 && mw media import /tmp/media/clear.png --title=Dot.png --overwrite"
+    And I run "mw media get Dot.png | cmp - /tmp/media/clear.png && echo same"
+    Then STDOUT should be:
+      """
+      same
+      """
+    When I run "mw media get File:Dot.png --file=/tmp/dot.png && cmp /tmp/dot.png /tmp/media/clear.png"
+    Then STDOUT should be:
+      """
+      Success: Saved 'File:Dot.png' to '/tmp/dot.png'.
+      """
+    # A file it replaces keeps its permissions.
+    When I run "chmod 600 /tmp/dot.png && mw --quiet media get Dot.png --file=/tmp/dot.png && stat -c %a /tmp/dot.png"
+    Then STDOUT should be:
+      """
+      600
+      """
+    When I run "cd /tmp && mw --ssh=root@localhost/var/www/html media get Dot.png > remote.png && cmp remote.png /tmp/media/clear.png && echo same"
+    Then STDOUT should be:
+      """
+      same
+      """
+    When I try "mw media get Nope.png"
+    Then STDERR should contain:
+      """
+      Error: File 'Nope.png' doesn't exist.
+      """
+    When I try "mw media get Dot.png --file=/nonexistent/dot.png"
+    Then STDERR should contain:
+      """
+      Error: Can't write '/nonexistent/dot.png'.
+      """
+    When I try "mw media get Dot.png > /dev/full"
+    Then STDERR should contain:
+      """
+      Error: Can't write to stdout.
+      """
+    When I run "find /var/www/html/images -name Dot.png -delete"
+    And I try "mw media get Dot.png"
+    Then STDERR should contain:
+      """
+      Error: File 'File:Dot.png': its stored file is missing.
+      """
+
   Scenario: Files are listed with their latest version
     When I run "mw user create Alice"
     And I run "mw --user=Admin media import /tmp/media/red.png"

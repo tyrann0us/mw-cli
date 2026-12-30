@@ -371,6 +371,38 @@ abstract class Command
     }
 
     /**
+     * Writes a file through a temporary one that replaces it, so that a failed write leaves the
+     * old file whole, and a link of that name, which could point anywhere, is replaced and not
+     * followed. A file it replaces keeps its permissions. $write gets the temporary file's path.
+     *
+     * @param callable(string): bool $write
+     */
+    protected static function replaceFile(string $file, callable $write): bool
+    {
+        $temp = dirname($file) . '/.mw-cli-' . bin2hex(random_bytes(8));
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The caller reports it.
+        $written = $write($temp)
+            && (!is_file($file) || chmod($temp, fileperms($file) & 0777))
+            && @rename($temp, $file);
+        $written || !is_file($temp) || unlink($temp);
+        return $written;
+    }
+
+    /**
+     * Ends the command unless --file names a file it can write, before anything is written.
+     */
+    protected function checkFile(?string $file): void
+    {
+        if ($file === null) {
+            return;
+        }
+        $directory = is_file($file) ? $file : dirname($file);
+        if (is_dir($file) || !is_writable($directory)) {
+            Runner::error("Can't write '$file'.");
+        }
+    }
+
+    /**
      * Runs a maintenance script through maintenance/run.php in a PHP process of its own, quiet
      * under --quiet. If the script fails, the command ends with the script's exit code.
      *
