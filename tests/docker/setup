@@ -147,6 +147,10 @@ if ( getenv( 'MW_CLI_TEST_DB_DOWN' ) ) {
 if ( getenv( 'MW_CLI_TEST_CACHE_DIRECTORY' ) ) {
 	$wgCacheDirectory = getenv( 'MW_CLI_TEST_CACHE_DIRECTORY' );
 }
+// A directory for deleted files that can't be written, so deleting a file fails.
+if ( getenv( 'MW_CLI_TEST_DELETED_DIRECTORY' ) ) {
+	$wgDeletedDirectory = getenv( 'MW_CLI_TEST_DELETED_DIRECTORY' );
+}
 if ( getenv( 'MW_CLI_TEST_UPLOAD_DIRECTORY' ) ) {
 	$wgUploadDirectory = getenv( 'MW_CLI_TEST_UPLOAD_DIRECTORY' );
 }

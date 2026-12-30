@@ -17,6 +17,7 @@ use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
 use MwCli\CategoryLinks;
 use MwCli\Command;
+use MwCli\ExitException;
 use MwCli\Format;
 use MwCli\Formatter;
 use MwCli\Runner;
@@ -949,7 +950,9 @@ class Page extends Command
     /**
      * Deletes pages.
      *
-     * Their talk pages stay, as on Special:Delete by default, unless --talk is given.
+     * Their talk pages stay, as on Special:Delete by default, unless --talk is given. On a file
+     * page, the file and its old versions go, too, as when deleting it on the wiki, and
+     * `mw page undelete` brings both back.
      *
      * ## OPTIONS
      *
@@ -978,16 +981,42 @@ class Page extends Command
         $titles = $this->existing($args);
         empty($assocArgs['talk'])
             || $titles = $this->withTalkPages($titles, static fn (Title $talk): bool => $talk->exists());
+        $repo = $this->services()->getRepoGroup()->getLocalRepo();
+        $files = array_map(
+            static fn (Title $title) => $title->inNamespace(NS_FILE)
+                ? $repo->findFile($title, ['latest' => true]) ?: null : null,
+            $titles
+        );
+        array_filter($files) && $this->failIfStorageReadOnly();
         $question = count($titles) === 1
             ? "Delete '{$titles[0]->getPrefixedText()}'?"
             : 'Delete ' . count($titles) . ' pages?';
         Runner::confirm($question, $assocArgs);
         $performer = $this->performer();
+        $reason = (string) ($assocArgs['reason'] ?? '');
         $factory = $this->services()->getDeletePageFactory();
-        foreach ($titles as $title) {
-            $delete = $factory->newDeletePage($title->toPageIdentity(), $performer);
-            $this->checkStatus($delete->deleteUnsafe((string) ($assocArgs['reason'] ?? '')));
-            Runner::success("Deleted page '{$title->getPrefixedText()}'.");
+        $dbw = $this->services()->getConnectionProvider()->getPrimaryDatabase();
+        foreach ($titles as $i => $title) {
+            // Page and file go together, or neither does, as on the wiki: a file that can't be
+            // deleted brings back the page's rows. As on the wiki, the page's deferred updates
+            // (link tables, site stats, search index) and a deletion queued as a job for a long
+            // history still run.
+            $dbw->startAtomic(__METHOD__, $dbw::ATOMIC_CANCELABLE);
+            try {
+                $this->checkStatus(
+                    $factory->newDeletePage($title->toPageIdentity(), $performer)->deleteUnsafe($reason)
+                );
+                // A version whose stored file couldn't be moved is still deleted, with a warning.
+                $status = $files[$i]?->deleteFile($reason, $performer);
+                $status && $this->checkStatus($status);
+            } catch (ExitException $exception) {
+                $dbw->cancelAtomic(__METHOD__);
+                throw $exception;
+            }
+            $dbw->endAtomic(__METHOD__);
+            $status?->isGood() === false && Runner::warning($this->statusText($status));
+            $name = $title->getPrefixedText();
+            Runner::success("Deleted page '$name'" . ($files[$i] ? ' and its file.' : '.'));
         }
     }
 
