@@ -37,6 +37,8 @@ class Eval_ extends Command
      */
     public function __invoke(array $args, array $assocArgs): void
     {
+        $args[0] === '-' && stream_isatty(STDIN)
+            && Runner::error('The code is read from stdin. Pipe it in.');
         $code = $args[0] === '-' ? (string) file_get_contents('php://stdin') : $args[0];
         $code = preg_replace(
             '/^(?:#![^\r\n]*\r?\n)?\s*<\?php(?=\s|$)\r?\n?/i',

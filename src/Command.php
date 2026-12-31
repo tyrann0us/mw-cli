@@ -622,6 +622,25 @@ abstract class Command
     }
 
     /**
+     * Limits the query to the latest 50 entries, or to --limit. For --format=count, returns the
+     * number of entries instead, all of them without --limit, counted in the database. One row is
+     * left in the query then, which Formatter checks the names in --field and --fields against.
+     *
+     * @param array<string,string|bool> $assocArgs
+     */
+    protected function limitLatest(SelectQueryBuilder $query, array $assocArgs): ?int
+    {
+        if (Format::fromOption($assocArgs) !== Format::Count) {
+            $query->limit($this->limit($assocArgs) ?? 50);
+            return null;
+        }
+        $this->applyLimit($query, $assocArgs);
+        $count = (clone $query)->clearFields()->fetchRowCount();
+        $query->limit(1);
+        return $count;
+    }
+
+    /**
      * A condition for titles in this DB key field that start with the prefix, written as on a page.
      */
     protected function titlePrefix(

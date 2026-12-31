@@ -387,6 +387,26 @@ Feature: Read, edit and manage pages
       Success: Deleted page 'Main Page'.
       """
 
+  Scenario: A page with a long history is deleted at once
+    When I run "for text in a b c; do echo $text | mw page update Main_Page; done"
+    And I run "MW_CLI_TEST_DELETE_BATCH=1 mw page delete Main_Page --yes"
+    Then STDOUT should be:
+      """
+      Success: Deleted page 'Main Page'.
+      """
+    When I try "mw page get Main_Page"
+    Then the return code should be 1
+    When I run "mw log list --type=delete --page=Main_Page --field=action"
+    Then STDOUT should be:
+      """
+      delete
+      """
+    When I run "mw page undelete Main_Page --yes"
+    Then STDOUT should be:
+      """
+      Success: Restored page 'Main Page' (4 revisions).
+      """
+
   Scenario: Move a page with or without a redirect
     When I run "echo text | mw page create Foo"
     And I run "mw page move Foo Bar --reason=Rename"
@@ -904,6 +924,61 @@ Feature: Read, edit and manage pages
       +++ Foo ({timestamp}) - ID {id}
       @@ -0,0 +1,1 @@
       +four
+      """
+
+  Scenario: The latest entries are counted beyond the 50 that are listed
+    Given a file "/tmp/edits.php" with:
+      """
+      $services = MediaWiki\MediaWikiServices::getInstance();
+      $page = $services->getTitleFactory()->newFromText('Many');
+      $user = MediaWiki\User\User::newSystemUser('Maintenance script', ['steal' => true]);
+      foreach (range(1, 52) as $number) {
+          $updater = $services->getPageUpdaterFactory()->newPageUpdater($page, $user);
+          $updater->setContent('main', new MediaWiki\Content\WikitextContent("Edit $number"));
+          $updater->saveRevision(MediaWiki\CommentStore\CommentStoreComment::newUnsavedComment('Edit'));
+          $log = new ManualLogEntry('patrol', 'patrol');
+          $log->setPerformer($user);
+          $log->setTarget($page);
+          $log->setParameters(['4::curid' => 1, '5::previd' => 0, '6::auto' => 0]);
+          $log->insert();
+      }
+      """
+    When I run "mw eval - < /tmp/edits.php"
+    And I run "mw page history Many --format=count"
+    Then STDOUT should be:
+      """
+      52
+      """
+    When I run "mw page history Many --format=count --fields=id"
+    Then STDOUT should be:
+      """
+      52
+      """
+    When I run "mw page history Many --format=count --limit=51"
+    Then STDOUT should be:
+      """
+      51
+      """
+    When I run "mw log list --type=patrol --format=count"
+    Then STDOUT should be:
+      """
+      52
+      """
+    When I run "mw recent-changes --type=edit --by='Maintenance script' --format=count"
+    Then STDOUT should be:
+      """
+      51
+      """
+    When I run "mw page history Many --field=id | wc -l"
+    Then STDOUT should be:
+      """
+      50
+      """
+    When I try "mw page history Many --format=count --fields=bogus"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid field: bogus.
       """
 
   Scenario: History and revisions check their input and hide what was hidden

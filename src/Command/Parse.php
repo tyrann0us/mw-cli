@@ -19,7 +19,7 @@ class Parse extends Command
      * ## OPTIONS
      *
      * [<file>]
-     * : File with the wikitext. Reads stdin if omitted.
+     * : File with the wikitext. Reads stdin if left out or -.
      *
      * [--title=<title>]
      * : Page the wikitext is rendered as, for {{PAGENAME}} and relative links. Default: API.
@@ -37,11 +37,7 @@ class Parse extends Command
         $titleText = (string) ($assocArgs['title'] ?? 'API');
         $title = $this->services()->getTitleFactory()->newFromText($titleText)
             ?? Runner::error("Invalid title '$titleText'.");
-        $file = $args[0] ?? null;
-        if ($file !== null && (is_dir($file) || !is_readable($file))) {
-            Runner::error("Can't read '$file'.");
-        }
-        $text = (string) file_get_contents($file ?? 'php://stdin');
+        $text = self::readText($args[0] ?? '-', 'The wikitext');
 
         $options = ParserOptions::newFromAnon();
         $output = $this->services()->getParserFactory()->create()->parse($text, $title, $options);

@@ -16,7 +16,19 @@ Feature: Render wikitext to HTML
       on Sandbox
       """
 
-  Scenario: Parse rejects a missing file and an invalid title
+    When I run "echo Bye | mw parse -"
+    Then STDOUT should contain:
+      """
+      <p>Bye
+      """
+
+  Scenario: Parse rejects a terminal, a missing file and an invalid title
+    When I try "script -qec 'timeout 20 mw parse' /dev/null"
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      Error: The wikitext is read from stdin. Pipe it in, or name a file.
+      """
     When I try "mw parse /tmp/missing.wiki"
     Then the return code should be 1
     And STDERR should contain:
