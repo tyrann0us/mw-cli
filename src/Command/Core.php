@@ -1026,19 +1026,13 @@ class Core extends Command
     {
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Report below.
         is_dir($backup) || @mkdir($backup, 0700, true) || Runner::error("Can't create '$backup'.");
-        $file = $this->databaseFile();
-        if ($file !== null) {
-            // The wiki is read-only, so the file doesn't change meanwhile. Its write-ahead log,
-            // if there is one, holds changes that aren't in the file yet.
-            self::put($file, "$backup/database.sqlite");
-            is_file("$file-wal") && self::put("$file-wal", "$backup/database.sqlite-wal");
-            return;
-        }
         $db = $this->services()->getDBLoadBalancerFactory()->getMainLB()
             ->getMaintenanceConnectionRef(DB_PRIMARY);
         $dump = new DatabaseDump($this->services()->getMainConfig(), $db);
         // The whole database, with tables that other wikis share, which update.php can change.
-        $failed = $dump->export([], "$backup/database.sql");
+        $failed = $db->getType() === 'sqlite'
+            ? $dump->copySqlite("$backup/database.sqlite", 'mw core update')
+            : $dump->export([], "$backup/database.sql");
         $failed === null || Runner::error("Can't back up the database: $failed.");
     }
 
