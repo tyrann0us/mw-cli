@@ -85,6 +85,29 @@ Feature: Export and import MediaWiki XML dumps
       Error: Can't write '/nonexistent/dir/dump.xml'.
       """
 
+  Scenario: Export pages whose stored title reads as another page or is no longer valid
+    When I run "echo Music | mw page create Portal && echo Bracket | mw page create Bracket"
+    # As if the titles were from before the namespace was added and the character was forbidden.
+    Given a file "/tmp/titles.sql" with:
+      """
+      UPDATE page SET page_title = 'Help:Portal' WHERE page_namespace = 0 AND page_title = 'Portal';
+      UPDATE page SET page_title = 'Bra[cket' WHERE page_namespace = 0 AND page_title = 'Bracket';
+      """
+    When I run "mw maint sql /tmp/titles.sql"
+    And I run "mw export --namespace=0"
+    Then STDOUT should contain:
+      """
+      <title>Help:Portal</title>
+      """
+    And STDOUT should contain:
+      """
+      <title>Bra[cket</title>
+      """
+    And STDOUT should contain:
+      """
+      </mediawiki>
+      """
+
   Scenario: Import pages from a file and stdin
     When I run "echo Imported text | mw page create Alpha && mw export Alpha --file=/tmp/dump.xml"
     And I run "mw page delete Alpha --yes"

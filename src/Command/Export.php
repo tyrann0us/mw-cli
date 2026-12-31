@@ -80,11 +80,12 @@ class Export extends Command
         $sink = $file !== null ? new DumpFileOutput($file) : new DumpOutput();
         $exporter->setOutputSink($sink);
         $exporter->openStream();
-        $names = [];
+        $titles === null && $exporter->allPages();
         foreach ($titles ?? [] as $title) {
-            $names[] = $title->getPrefixedText();
+            // Not by name, which would be parsed again: a title from before a namespace of that
+            // name was added, say, would be another page, or none.
+            $exporter->pageByTitle($title);
         }
-        $titles === null ? $exporter->allPages() : $exporter->pagesByName($names);
         $exporter->closeStream();
         if ($file !== null) {
             Runner::success("Exported to '$file'.");
