@@ -8,7 +8,6 @@ use MediaWiki\Category\Category;
 use MediaWiki\CommentStore\CommentStoreComment;
 use MediaWiki\Content\Content;
 use MediaWiki\Page\PageIdentity;
-use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
@@ -33,8 +32,8 @@ class SearchReplace extends Command
      * Without --category or --namespace, it searches the content namespaces
      * ($wgContentNamespaces, usually only the main namespace). With both, it searches the
      * category's members in that namespace. Every page is read and checked before the first
-     * save. A page that was edited in the meantime, or that fails to save, is skipped with a
-     * warning, and the command exits with 1 at the end.
+     * save. A page whose text can't be read, that was edited in the meantime, or that fails to
+     * save, is skipped with a warning, and the command exits with 1 at the end.
      *
      * ## OPTIONS
      *
@@ -86,16 +85,16 @@ class SearchReplace extends Command
         $regex = self::regex($old, $assocArgs);
         $pages = $this->pages($assocArgs);
         $dryRun = !empty($assocArgs['dry-run']);
-        [$changes, $total] = $this->changes($pages, $regex, $old, $new, $dryRun);
+        [$changes, $total, $unread] = $this->changes($pages, $regex, $old, $new, $dryRun);
 
         if (!$changes) {
-            Runner::success($dryRun ? '0 replacements to be made.' : 'Made 0 replacements.');
+            self::finish($dryRun ? '0 replacements to be made' : 'Made 0 replacements', $unread);
             return;
         }
         $summary = self::plural($total, 'replacement') . ' in '
             . self::plural(count($changes), 'page');
         if ($dryRun) {
-            Runner::success("$summary to be made.");
+            self::finish("$summary to be made", $unread);
             return;
         }
         Runner::confirm("Make $summary?", $assocArgs);
@@ -106,7 +105,7 @@ class SearchReplace extends Command
                 ?: "Replace \"$old\" with \"$new\" (mw search-replace)"
         ));
         $flags = EDIT_UPDATE | (!empty($assocArgs['minor']) ? EDIT_MINOR : 0);
-        $results = ['saved' => 0, 'skipped' => 0, 'unchanged' => 0];
+        $results = ['saved' => 0, 'skipped' => $unread, 'unchanged' => 0];
         $made = 0;
         foreach ($changes as $change) {
             $result = $this->save($change, $performer, $comment, $flags);
@@ -115,10 +114,16 @@ class SearchReplace extends Command
         }
         $changed = 'Made ' . self::plural($made, 'replacement') . ' in '
             . self::plural($results['saved'], 'page');
-        if ($results['skipped']) {
-            Runner::error("$changed, skipped " . self::plural($results['skipped'], 'page') . '.');
-        }
-        Runner::success("$changed.");
+        self::finish($changed, $results['skipped']);
+    }
+
+    /**
+     * Ends with the result, as an error if pages were skipped.
+     */
+    private static function finish(string $result, int $skipped): void
+    {
+        $skipped && Runner::error("$result, skipped " . self::plural($skipped, 'page') . '.');
+        Runner::success("$result.");
     }
 
     /**
@@ -154,9 +159,9 @@ class SearchReplace extends Command
      * $dryRun, prints a diff per changed page.
      *
      * @param iterable<PageIdentity> $pages
-     * @return array{0: list<array{0: PageIdentity, 1: string, 2: int, 3: Content, 4: int}>, 1: int}
-     *     Page, name, revision ID read, new content and replacement count per changed page, and
-     *     the total number of replacements.
+     * @return array{list<array{PageIdentity, string, int, Content, int}>, int, int}
+     *     Page, name, revision ID read, new content and replacement count per changed page, the
+     *     total number of replacements, and the number of pages skipped with a warning.
      */
     private function changes(
         iterable $pages,
@@ -169,12 +174,19 @@ class SearchReplace extends Command
         $factory = $this->services()->getWikiPageFactory();
         $changes = [];
         $total = 0;
+        $skipped = 0;
         foreach ($pages as $page) {
             $wikiPage = $factory->newFromTitle($page);
             // From the primary, like the edit conflict check in save().
             $wikiPage->loadPageData(IDBAccessObject::READ_LATEST);
             $name = $wikiPage->getTitle()->getPrefixedText();
-            $content = $wikiPage->getContent(RevisionRecord::RAW);
+            $revision = $wikiPage->getRevisionRecord();
+            $content = $revision ? $this->content($revision) : null;
+            // A page deleted since the query isn't in scope any more.
+            if ($content === null && $wikiPage->exists()) {
+                Runner::warning("Skipped page '$name': its text can't be read.");
+                $skipped++;
+            }
             $old = $content?->serialize() ?? '';
             $new = $regex === null
                 ? str_replace($search, $replacement, $old, $count)
@@ -195,7 +207,7 @@ class SearchReplace extends Command
                 Runner::line(self::diff($name, $old, $name, $new));
             }
         }
-        return [$changes, $total];
+        return [$changes, $total, $skipped];
     }
 
     /**

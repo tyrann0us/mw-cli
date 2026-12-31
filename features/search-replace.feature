@@ -244,6 +244,40 @@ Feature: Search and replace text in many pages
       b
       """
 
+  Scenario: Pages whose text can't be read are skipped
+    When I run "echo a | mw page create Foo && echo a | mw page create Lost && echo 'a {}' | mw page create MediaWiki:Gone.css"
+    Given a file "/tmp/lose.sql" with:
+      """
+      UPDATE content SET content_address = 'tt:999999' WHERE content_id IN (SELECT slot_content_id FROM slots, page WHERE slot_revision_id = page_latest AND page_title = 'Lost');
+      UPDATE content_models SET model_name = 'gone' WHERE model_name = 'css';
+      """
+    When I run "mw maint sql /tmp/lose.sql"
+    And I try "mw search-replace '^a$' b --regex --dry-run"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Lost': its text can't be read.
+      Error: 1 replacement in 1 page to be made, skipped 1 page.
+      """
+    When I try "mw search-replace '^a$' b --regex --yes"
+    Then the return code should be 1
+    And STDOUT should be like:
+      """
+      Updated page 'Foo' (revision {id}, 1 replacement).
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Lost': its text can't be read.
+      Error: Made 1 replacement in 1 page, skipped 1 page.
+      """
+    When I try "mw search-replace no-such-text b --namespace=MediaWiki --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'MediaWiki:Gone.css': its text can't be read.
+      Error: Made 0 replacements, skipped 1 page.
+      """
+
   Scenario: A change that the pre-save transform undoes saves nothing
     When I run "echo a | mw page create Foo"
     And I run "mw search-replace 'a$' 'a ' --regex --namespace=0 --yes"

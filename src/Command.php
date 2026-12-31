@@ -226,12 +226,20 @@ abstract class Command
     protected function pageText(PageIdentity $page): ?string
     {
         $wikiPage = $this->services()->getWikiPageFactory()->newFromTitle($page);
-        $models = $this->services()->getContentHandlerFactory();
-        if (!$models->isDefinedModel($wikiPage->getContentModel())) {
-            return null;
-        }
+        $revision = $wikiPage->getRevisionRecord();
+        return $revision ? $this->content($revision)?->serialize() : null;
+    }
+
+    /**
+     * A revision's main content, or null if its text can't be read or its content model isn't
+     * installed.
+     */
+    protected function content(RevisionRecord $revision): ?Content
+    {
         try {
-            return $wikiPage->getContent()?->serialize();
+            $slot = $revision->getSlot(SlotRecord::MAIN, RevisionRecord::RAW);
+            $known = $this->services()->getContentHandlerFactory()->isDefinedModel($slot->getModel());
+            return $known ? $slot->getContent() : null;
         } catch (RevisionAccessException) {
             return null;
         }
