@@ -347,15 +347,13 @@ Feature: Export and import MediaWiki XML dumps
       Error: Can't write to '/sys'.
       """
     When I run "mkdir -p /tmp/wikitext/taken/Main_Page.wiki && echo Api | mw page create Api && echo API | mw page create API && ln -s /tmp/elsewhere /tmp/wikitext/taken/Api.wiki"
-    And I run "mw export --format=wikitext --dir=/tmp/wikitext/taken Main_Page Api API"
-    Then STDOUT should be:
-      """
-      Success: Exported 2 pages to '/tmp/wikitext/taken'.
-      """
+    And I try "mw export --format=wikitext --dir=/tmp/wikitext/taken Main_Page Api API"
+    Then the return code should be 1
     And STDERR should contain:
       """
       Warning: Skipped page 'Main Page': can't write '/tmp/wikitext/taken/Main_Page.wiki'.
       Warning: Pages 'Api' and 'API' have file names that differ only in case.
+      Error: Exported 2 pages to '/tmp/wikitext/taken', skipped 1 page.
       """
     # The link is replaced, not followed.
     When I run "test ! -e /tmp/elsewhere && test ! -L /tmp/wikitext/taken/Api.wiki && echo replaced"
@@ -369,8 +367,9 @@ Feature: Export and import MediaWiki XML dumps
       UPDATE page SET page_namespace = 3000 WHERE page_title = 'API';
       """
     When I run "mw maint sql /tmp/orphan.sql"
-    And I run "mw export --format=wikitext --dir=/tmp/wikitext/orphan"
-    Then STDERR should contain:
+    And I try "mw export --format=wikitext --dir=/tmp/wikitext/orphan"
+    Then the return code should be 1
+    And STDERR should contain:
       """
       its title isn't valid any more.
       """
@@ -380,14 +379,12 @@ Feature: Export and import MediaWiki XML dumps
       UPDATE content SET content_address = 'tt:999999' WHERE content_id IN (SELECT slot_content_id FROM slots, page WHERE slot_revision_id = page_latest AND page_title = 'Main_Page');
       """
     When I run "mw maint sql /tmp/lose.sql"
-    And I run "mw export --format=wikitext --dir=/tmp/wikitext/lost Main_Page"
-    Then STDOUT should be:
-      """
-      Success: Exported 0 pages to '/tmp/wikitext/lost'.
-      """
+    And I try "mw export --format=wikitext --dir=/tmp/wikitext/lost Main_Page"
+    Then the return code should be 1
     And STDERR should contain:
       """
       Warning: Skipped page 'Main Page': its text can't be read.
+      Error: Exported 0 pages to '/tmp/wikitext/lost', skipped 1 page.
       """
     # Line endings that saving changes, as from a Windows checkout, aren't a change either.
     When I run "printf 'One\nTwo' | mw page create Lines && mkdir -p /tmp/wikitext/crlf && printf 'One\r\nTwo\r\n' > /tmp/wikitext/crlf/Lines.wiki"
@@ -403,7 +400,7 @@ Feature: Export and import MediaWiki XML dumps
       UPDATE content_models SET model_name = 'gone' WHERE model_name = 'css';
       """
     When I run "mw maint sql /tmp/gone.sql"
-    And I run "mw export --format=wikitext --dir=/tmp/wikitext/gone MediaWiki:Gone.css"
+    And I try "mw export --format=wikitext --dir=/tmp/wikitext/gone MediaWiki:Gone.css"
     Then STDERR should contain:
       """
       Warning: Skipped page 'MediaWiki:Gone.css': its text can't be read.

@@ -31,6 +31,7 @@ class Export extends Command
      * In the name, /, \ and % become %2F, %5C and %25, and a leading dot becomes %2E. An existing
      * file of the same name is replaced. Pages in another content model, such as CSS or JSON,
      * are written in that model's format. `mw import --format=wikitext` reads the files back.
+     * Exits with 1 if a page had to be skipped.
      *
      * ## OPTIONS
      *
@@ -113,7 +114,8 @@ class Export extends Command
     /**
      * Writes the text of each page to its file in $dir. A page whose file can't be written, such
      * as one whose name is too long for the file system, is skipped with a warning, and so is
-     * a page whose title is no longer valid, such as one in a namespace that is gone.
+     * a page whose title is no longer valid, such as one in a namespace that is gone. Fails at
+     * the end then, so that a backup script notices the missing page.
      *
      * @param iterable<Title> $titles
      */
@@ -122,9 +124,10 @@ class Export extends Command
         is_dir($dir) || @mkdir($dir, 0777, true) || Runner::error("Can't create '$dir'.");
         is_writable($dir) || Runner::error("Can't write to '$dir'.");
         $titleFactory = $this->services()->getTitleFactory();
-        $count = 0;
+        $count = $total = 0;
         $names = [];
         foreach ($titles as $title) {
+            $total++;
             $name = $title->getPrefixedText();
             $fileName = PageFormat::fileName($title);
             // Read back as import reads it: a title from before a namespace or interwiki prefix
@@ -152,7 +155,10 @@ class Export extends Command
             $written || Runner::warning("Skipped page '$name': can't write '$file'.");
             $count += $written ? 1 : 0;
         }
-        Runner::success('Exported ' . self::plural($count, 'page') . " to '$dir'.");
+        $exported = 'Exported ' . self::plural($count, 'page') . " to '$dir'";
+        $count === $total
+            || Runner::error("$exported, skipped " . self::plural($total - $count, 'page') . '.');
+        Runner::success("$exported.");
     }
 
     /**

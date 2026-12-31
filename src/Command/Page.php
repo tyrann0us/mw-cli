@@ -1178,6 +1178,8 @@ class Page extends Command
     /**
      * Clears the parser and page caches of pages.
      *
+     * Exits with 1 if an extension stopped the purge of a page.
+     *
      * ## OPTIONS
      *
      * <title>...
@@ -1192,12 +1194,18 @@ class Page extends Command
      */
     public function purge(array $args, array $assocArgs): void
     {
-        foreach ($this->existing($args) as $title) {
+        $titles = $this->existing($args);
+        $count = 0;
+        foreach ($titles as $title) {
             $name = $title->getPrefixedText();
             $purged = $this->services()->getWikiPageFactory()->newFromTitle($title)->doPurge();
             $stopped = "A hook stopped purging page '$name'.";
             $purged ? Runner::success("Purged page '$name'.") : Runner::warning($stopped);
+            $count += $purged ? 1 : 0;
         }
+        $total = count($titles);
+        $count === $total
+            || Runner::error("Only purged $count of " . self::plural($total, 'page') . '.');
     }
 
     /**
