@@ -134,7 +134,7 @@ Feature: Manage Cargo tables
       Error: Unknown Cargo table 'Movies'.
       """
     # Values come out as stored, not escaped for HTML, and only the fields asked for.
-    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields=_pageName=Book,Author,Year,Tags,Finished --order-by=Year --format=csv"
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields=_pageName=Book,Author,Year,Tags,Finished --orderby=Year --format=csv"
     Then STDOUT should be:
       """
       Book,Author,Year,Tags,Finished
@@ -146,7 +146,7 @@ Feature: Manage Cargo tables
       """
       [{"Author":"Octavia"}]
       """
-    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields='Author,COUNT(*)=Count' --group-by=Author --order-by='Author DESC' --limit=1 --field=Author"
+    When I run "MW_CLI_TEST_CARGO=1 mw cargo query --tables=Books --fields='Author,COUNT(*)=Count' --group-by=Author --orderby='Author DESC' --limit=1 --field=Author"
     Then STDOUT should be:
       """
       Ursula & Co
