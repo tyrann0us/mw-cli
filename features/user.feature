@@ -159,6 +159,24 @@ Feature: Manage user accounts
       """
       sysop
       """
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw user add-group Alice bot"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw user remove-group Alice sysop"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw user set-group Alice bot"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
     When I try "mw user add-group Alice nope sysop other"
     Then the return code should be 1
     And STDERR should contain:
@@ -195,6 +213,12 @@ Feature: Manage user accounts
     And STDERR should contain:
       """
       Error: User 'Maintenance script' is a system user and can't have an email address or password.
+      """
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw user update Alice --real-name=Other"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
       """
     When I try "mw user update Alice --no-password"
     Then the return code should be 1

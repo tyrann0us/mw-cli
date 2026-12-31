@@ -330,6 +330,8 @@ class User extends Command
      */
     public function update(array $args, array $assocArgs): void
     {
+        // User::saveSettings() would only log that it saved nothing.
+        $this->failIfReadOnly();
         $user = $this->existing($args[0]);
         $changes = isset($assocArgs['email']) || isset($assocArgs['real-name'])
             || !empty($assocArgs['password']);
@@ -1029,6 +1031,8 @@ class User extends Command
      */
     private function groupArgs(array $args, bool $configuredOnly): array
     {
+        // UserGroupManager refuses changes then without a reason, as when a hook stops them.
+        $this->failIfReadOnly();
         $user = $this->existing(array_shift($args) ?? '');
         // UserGroupManager throws for them. Rare, so kept to one line.
         $user->isTemp() && Runner::error("User '{$user->getName()}' is a temporary account.");
