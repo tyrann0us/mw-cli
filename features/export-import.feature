@@ -18,7 +18,7 @@ Feature: Export and import MediaWiki XML dumps
     When I run "mw export Alpha --full --file=/tmp/alpha.xml"
     Then STDOUT should be:
       """
-      Success: Exported to '/tmp/alpha.xml'.
+      Success: Exported the pages to '/tmp/alpha.xml'.
       """
     When I run "cat /tmp/alpha.xml"
     Then STDOUT should contain:
@@ -32,7 +32,7 @@ Feature: Export and import MediaWiki XML dumps
     When I run "mw export --namespace=Help --file=/tmp/help.xml"
     Then STDOUT should be:
       """
-      Success: Exported to '/tmp/help.xml'.
+      Success: Exported the pages to '/tmp/help.xml'.
       """
     When I run "cat /tmp/help.xml"
     Then STDOUT should contain:
@@ -52,7 +52,7 @@ Feature: Export and import MediaWiki XML dumps
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: --namespace cannot be used with titles.
+      Error: --namespace can't be used with titles.
       """
     When I try "mw export Nope"
     Then the return code should be 1

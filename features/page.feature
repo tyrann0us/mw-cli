@@ -359,7 +359,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     When I run "echo n | mw page delete Foo Main_Page"
     Then STDERR should contain:
@@ -546,7 +546,7 @@ Feature: Read, edit and manage pages
       """
     And STDERR should contain:
       """
-      Pass --no-talk to leave it.
+      Use --no-talk to leave it.
       """
     When I run "mw page get Help:Foo"
     Then STDOUT should be:
@@ -621,7 +621,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Pass --edit or --move.
+      Error: Use --edit or --move.
       """
     When I try "mw page protect Main_Page --edit=nope"
     Then STDERR should contain:

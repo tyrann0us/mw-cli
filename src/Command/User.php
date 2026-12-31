@@ -338,7 +338,7 @@ class User extends Command
         $changes = isset($assocArgs['email']) || isset($assocArgs['real-name'])
             || !empty($assocArgs['password']);
         if (!$changes) {
-            Runner::error('Pass --email, --real-name or --password.');
+            Runner::error('Use --email, --real-name or --password.');
         }
         $email = isset($assocArgs['email']) ? (string) $assocArgs['email'] : null;
         if ($email !== null && $email !== '' && !Sanitizer::validateEmail($email)) {
@@ -960,7 +960,7 @@ class User extends Command
     public function twoFaDisable(array $args, array $assocArgs): void
     {
         if (!$this->services()->getExtensionRegistry()->isLoaded('OATHAuth')) {
-            Runner::error('mw user 2fa disable needs the OATHAuth extension.');
+            Runner::error('`mw user 2fa disable` needs the OATHAuth extension.');
         }
         $this->failIfReadOnly();
         $user = $this->existing($args[0]);
@@ -1223,7 +1223,7 @@ class User extends Command
             $failed = $merge->delete($performer, [$context, 'msg']);
             // A failed page move is rare and not tested, so the warning is one statement.
             $unmoved = self::quoted(array_keys($failed));
-            $failed && Runner::warning("Couldn't move pages $unmoved; they stay where they are.");
+            $failed && Runner::warning("Can't move pages $unmoved; they stay where they are.");
             $name = $user->getName();
             Runner::success("Merged user '$name' into '{$target->getName()}' and deleted it.");
         }

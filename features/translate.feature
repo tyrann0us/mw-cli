@@ -8,13 +8,13 @@ Feature: Export and import translations of the Translate extension
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw translate export needs the Translate extension.
+      Error: `mw translate export` needs the Translate extension.
       """
     When I try "mw translate import /tmp/de.po"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw translate import needs the Translate extension.
+      Error: `mw translate import` needs the Translate extension.
       """
 
   Scenario: Translations are exported to a PO file and imported back

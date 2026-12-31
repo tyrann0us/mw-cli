@@ -271,7 +271,7 @@ abstract class Command
         $move = $this->services()->getMovePageFactory()->newMovePage($fromTalk, $toTalk);
         $status = $move->isValidMove();
         $status->isOK() || Runner::error("Talk page '{$fromTalk->getPrefixedText()}' can't move: "
-            . $this->statusText($status) . ' Pass --no-talk to leave it.');
+            . $this->statusText($status) . ' Use --no-talk to leave it.');
         return [[$move, $fromTalk, $toTalk]];
     }
 
@@ -625,7 +625,7 @@ abstract class Command
         // SMW\Query\QueryProcessor is new in SMW 7.
         $loaded = $this->services()->getExtensionRegistry()->isLoaded('SemanticMediaWiki')
             && class_exists(QueryProcessor::class);
-        $loaded || Runner::error("$command needs Semantic MediaWiki 7 or later.");
+        $loaded || Runner::error("`$command` needs Semantic MediaWiki 7 or later.");
     }
 
     /**

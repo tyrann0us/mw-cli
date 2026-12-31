@@ -9,6 +9,7 @@ use MediaWiki\MainConfigNames;
 use PDO;
 use PDOException;
 use Wikimedia\IPUtils;
+use Wikimedia\Rdbms\DBQueryError;
 use Wikimedia\Rdbms\IMaintainableDatabase;
 
 /**
@@ -24,6 +25,7 @@ final class DatabaseDump
 {
     /** The last line of a complete dump, from mysqldump or from sqliteExport(). */
     private const COMPLETE = '-- Dump completed';
+    private const UNWRITTEN = "the file can't be written";
 
     private ?PDO $pdo = null;
 
@@ -63,11 +65,12 @@ final class DatabaseDump
 
     /**
      * Writes the tables to $file, or stdout for -; on MySQL and MariaDB no tables means the
-     * whole database. Returns whether it worked; a failed dump leaves no file.
+     * whole database. Returns why it failed, without a period, or null if it worked; a failed
+     * dump leaves no file. mysqldump has printed its own error then.
      *
      * @param list<string> $tables
      */
-    public function export(array $tables, string $file): bool
+    public function export(array $tables, string $file): ?string
     {
         if ($file === '-') {
             return $this->dumpTo($tables, '-');
@@ -77,21 +80,21 @@ final class DatabaseDump
         // readable for its owner only.
         $temp = dirname($file) . '/.' . basename($file) . '.' . bin2hex(random_bytes(4));
         $umask = umask(0077);
-        $done = false;
         try {
             // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported by the caller.
-            $done = @touch($temp) && $this->dumpTo($tables, $temp) && @rename($temp, $file);
+            $failed = @touch($temp) ? $this->dumpTo($tables, $temp) : self::UNWRITTEN;
+            // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported by the caller.
+            return $failed ?? (@rename($temp, $file) ? null : self::UNWRITTEN);
         } finally {
             umask($umask);
-            $done || !is_file($temp) || unlink($temp);
+            is_file($temp) && unlink($temp);
         }
-        return $done;
     }
 
     /**
      * @param list<string> $tables
      */
-    private function dumpTo(array $tables, string $file): bool
+    private function dumpTo(array $tables, string $file): ?string
     {
         return $this->db->getType() === 'sqlite'
             ? $this->sqliteDump($tables, $file)
@@ -104,7 +107,7 @@ final class DatabaseDump
      *
      * @param list<string> $tables
      */
-    private function mysqldump(array $tables, string $file): bool
+    private function mysqldump(array $tables, string $file): ?string
     {
         $options = [
             '--single-transaction',
@@ -116,19 +119,20 @@ final class DatabaseDump
         $help = (string) shell_exec('mysqldump --no-defaults --help 2>/dev/null');
         str_contains($help, 'column-statistics') && $options[] = '--column-statistics=0';
         $output = $file === '-' ? STDOUT : ['file', $file, 'w'];
-        return $this->run([...$this->client('mysqldump', $options), ...$tables], [1 => $output]);
+        $command = [...$this->client('mysqldump', $options), ...$tables];
+        return $this->run($command, [1 => $output]) ? null : 'mysqldump failed';
     }
 
     /**
      * @param list<string> $tables
      */
-    private function sqliteDump(array $tables, string $file): bool
+    private function sqliteDump(array $tables, string $file): ?string
     {
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported by the caller.
         $out = $file === '-' ? STDOUT : @fopen($file, 'wb');
-        $done = $out !== false && $this->sqliteExport($tables, $out);
+        $failed = $out === false ? self::UNWRITTEN : $this->sqliteExport($tables, $out);
         // Closing flushes the last buffered data, which can fail too.
-        return ($file === '-' || $out === false || fclose($out)) && $done;
+        return $file === '-' || $out === false || fclose($out) ? $failed : self::UNWRITTEN;
     }
 
     /**
@@ -145,14 +149,15 @@ final class DatabaseDump
     }
 
     /**
-     * Runs the statements of the dump in $file. Returns whether it worked.
+     * Runs the statements of the dump in $file. Returns why it failed, without a period, or null
+     * if it worked. The mysql client has printed its own error then.
      */
-    public function import(string $file): bool
+    public function import(string $file): ?string
     {
         if ($this->db->getType() !== 'sqlite') {
             $options = ['--default-character-set=binary'];
             $io = [0 => ['file', $file, 'r'], 1 => STDOUT];
-            return $this->run($this->client('mysql', $options), $io);
+            return $this->run($this->client('mysql', $options), $io) ? null : 'mysql failed';
         }
         $in = fopen($file, 'rb') ?: Runner::error("Can't read '$file'.");
         // All or nothing: a dump that fails halfway leaves the tables as they were.
@@ -161,13 +166,21 @@ final class DatabaseDump
             $this->db->sourceStream($in, null, null, __METHOD__);
         } catch (\Throwable $error) {
             $this->db->cancelAtomic(__METHOD__);
-            Runner::warning($error->getMessage());
-            return false;
+            return self::reason($error);
         } finally {
             fclose($in);
         }
         $this->db->endAtomic(__METHOD__);
-        return true;
+        return null;
+    }
+
+    /**
+     * What went wrong in the database, without a period. A query error's own message also holds
+     * the query and the calling function.
+     */
+    public static function reason(\Throwable $error): string
+    {
+        return rtrim($error instanceof DBQueryError ? $error->error : $error->getMessage(), '.');
     }
 
     /**
@@ -241,24 +254,23 @@ final class DatabaseDump
      * @param resource $out
      */
     // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
-    private function sqliteExport(array $tables, $out): bool
+    private function sqliteExport(array $tables, $out): ?string
     {
         $result = $this->pdo()->query('SELECT sqlite_version()') ?: null;
         $version = (string) $result?->fetchColumn();
         // VACUUM refuses to run while a statement is open.
         $result?->closeCursor();
         version_compare($version, '3.27', '>=')
-            || Runner::error("mw db export needs SQLite 3.27 or later, found $version.");
+            || Runner::error("`mw db export` needs SQLite 3.27 or later, found $version.");
         $temp = (string) $this->config->get(MainConfigNames::TmpDirectory);
         $copy = "$temp/mw-cli-" . bin2hex(random_bytes(8)) . '.sqlite';
         $umask = umask(0077);
         try {
             $this->pdo()->exec('VACUUM INTO ' . $this->db->addQuotes($copy));
             $this->snapshot = self::connect($copy);
-            return $this->sqliteTables($tables, $out);
+            return $this->sqliteTables($tables, $out) ? null : self::UNWRITTEN;
         } catch (PDOException $error) {
-            Runner::warning($error->getMessage());
-            return false;
+            return self::reason($error);
         } finally {
             umask($umask);
             $this->snapshot = null;

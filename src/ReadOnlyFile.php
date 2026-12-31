@@ -25,7 +25,7 @@ final class ReadOnlyFile
         $this->failIfReadOnlyInSettings();
         $file = $this->path();
         if ($this->isActive() && !$force) {
-            Runner::error('The wiki is read-only already. Use --force to replace the reason.');
+            Runner::error('The wiki is already read-only. Use --force to replace the reason.');
         }
         // A new file with a random name, opened with x (fails on any existing file or symlink)
         // and written through the handle, so nothing the web server user plants in the upload

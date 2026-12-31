@@ -111,7 +111,7 @@ Feature: Show information about the wiki
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: The wiki is read-only already. Use --force to replace the reason.
+      Error: The wiki is already read-only. Use --force to replace the reason.
       """
     When I run "mw site read-only activate --force && mw site read-only status"
     Then STDOUT should contain:

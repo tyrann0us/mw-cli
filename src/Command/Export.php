@@ -89,7 +89,7 @@ class Export extends Command
         }
         $exporter->closeStream();
         if ($file !== null) {
-            Runner::success("Exported to '$file'.");
+            Runner::success("Exported the pages to '$file'.");
         }
     }
 
@@ -101,7 +101,7 @@ class Export extends Command
     private function titles(array $args, array $assocArgs): ?iterable
     {
         if ($args && isset($assocArgs['namespace'])) {
-            Runner::error('--namespace cannot be used with titles.');
+            Runner::error("--namespace can't be used with titles.");
         }
         if ($args) {
             return $this->existingTitles($args);

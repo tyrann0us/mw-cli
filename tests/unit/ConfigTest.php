@@ -89,7 +89,7 @@ class ConfigTest extends TestCase
     {
         file_put_contents("$this->dir/project/mw.ini", "path = \"unterminated\n");
         $this->expectException(ExitException::class);
-        $this->expectExceptionMessage("Can't parse config file $this->dir/project/mw.ini.");
+        $this->expectExceptionMessage("Can't parse config file '$this->dir/project/mw.ini'.");
         Config::load("$this->dir/project", null);
     }
 

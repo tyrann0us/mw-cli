@@ -446,7 +446,7 @@ Feature: Manage the wiki's files
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     When I try "MW_CLI_TEST_FAIL_PURGE=Red.png mw media regenerate Red.png"
     Then the return code should be 1

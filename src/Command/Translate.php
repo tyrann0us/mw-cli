@@ -182,7 +182,7 @@ class Translate extends Command
     private function needsTranslate(string $command): void
     {
         $this->services()->getExtensionRegistry()->isLoaded('Translate')
-            || Runner::error("$command needs the Translate extension.");
+            || Runner::error("`$command` needs the Translate extension.");
     }
 
     /**

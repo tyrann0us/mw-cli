@@ -320,7 +320,7 @@ class Runner
         $path = $path === null
             ? $this->findWikiPath() ?? self::error(
                 'This does not seem to be a MediaWiki installation. '
-                . 'Pass --path=<path> or run mw inside one.'
+                . 'Use --path=<path> or run mw inside one.'
             )
             : $this->expandWikiPath();
         $path = realpath($path) ?: $path;
@@ -513,7 +513,7 @@ class Runner
         $class = $this->commands[$name] ?? null;
         if ($class === null) {
             self::error(
-                "'$name' is not a registered mw command. See 'mw help' for available commands."
+                "'$name' is not a registered mw command. See `mw help` for available commands."
                     . self::suggestion($name, array_keys($this->commands))
             );
         }
@@ -541,7 +541,7 @@ class Runner
                 $parent = implode(' ', [$name, ...$group]);
                 self::error(
                     "'$word' is not a registered subcommand of '$parent'. "
-                        . "See 'mw help $parent' for available subcommands."
+                        . "See `mw help $parent` for available subcommands."
                         . self::suggestion($word, array_map(
                             static fn (string $sub): string => explode(' ', $sub)[0],
                             array_keys(self::groupSubcommands($class, $group))
@@ -720,7 +720,7 @@ class Runner
         fwrite(STDERR, "$question [y/n] ");
         $answer = fgets(STDIN);
         if ($answer === false) {
-            self::error('No answer on stdin. Pass --yes to run without confirmation.');
+            self::error('No answer on stdin. Use --yes to run without confirmation.');
         }
         if (strtolower(trim($answer)) !== 'y') {
             throw new ExitException('', 0);

@@ -44,7 +44,7 @@ Feature: Run mw, get help and use global flags
          or: mw cli update [--patch] [--minor] [--major] [--yes]
          or: mw cli version
 
-      See 'mw help cli <command>' for more information on a specific command.
+      See `mw help cli <command>` for more information on a specific command.
       """
     When I run "mw help cli"
     Then STDOUT should contain:
@@ -101,13 +101,13 @@ Feature: Run mw, get help and use global flags
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'nope' is not a registered subcommand of 'page category'. See 'mw help page category' for available subcommands.
+      Error: 'nope' is not a registered subcommand of 'page category'. See `mw help page category` for available subcommands.
       """
     When I try "mw page category-list Main_Page"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'category-list' is not a registered subcommand of 'page'. See 'mw help page' for available subcommands.
+      Error: 'category-list' is not a registered subcommand of 'page'. See `mw help page` for available subcommands.
       """
 
   Scenario: Complete command lines
@@ -214,13 +214,13 @@ Feature: Run mw, get help and use global flags
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'nope' is not a registered mw command. See 'mw help' for available commands.
+      Error: 'nope' is not a registered mw command. See `mw help` for available commands.
       """
     When I try "mw pgae list"
     Then the return code should be 1
     And STDERR should contain:
       """
-      See 'mw help' for available commands.
+      See `mw help` for available commands.
       Did you mean 'page'?
       """
     When I try "mw page lst"
@@ -232,7 +232,7 @@ Feature: Run mw, get help and use global flags
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'nope' is not a registered subcommand of 'cli'. See 'mw help cli' for available subcommands.
+      Error: 'nope' is not a registered subcommand of 'cli'. See `mw help cli` for available subcommands.
       """
     When I try "mw cli version --nope"
     Then the return code should be 1
@@ -348,7 +348,7 @@ Feature: Run mw, get help and use global flags
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw cli update only works when running from a phar archive.
+      Error: `mw cli update` only works when running from a phar archive.
       """
     When I run "php -d phar.readonly=0 /mw-cli/tools/build-phar.php /tmp/mw.phar"
     And I run "php /tmp/mw.phar cli version"
@@ -406,16 +406,16 @@ Feature: Run mw, get help and use global flags
       """
 
     Examples:
-      | case      | message                                               |
-      | flags     | Pass only one of --patch, --minor or --major.         |
-      | offline   | Can't download 'https://localhost:18443/releases'.    |
-      | missing   | Can't download 'https://localhost:18443/releases'.    |
-      | invalid   | Invalid release list from                             |
-      | insecure  | 'http://localhost/' isn't a secure URL.               |
-      | loop      | Too many redirects while downloading                  |
-      | otherkey  | The download doesn't match the release's signature.   |
-      | mismatch  | The download doesn't match the release's signature.   |
-      | corrupt   | Downloaded file is not a valid phar archive.          |
-      | rollback  | The download isn't version 1.0.1.                     |
-      | write     | Can't write                                           |
-      | rename    | Can't replace                                         |
+      | case     | message                                             |
+      | flags    | Use only one of --patch, --minor or --major.        |
+      | offline  | Can't download 'https://localhost:18443/releases'.  |
+      | missing  | Can't download 'https://localhost:18443/releases'.  |
+      | invalid  | Invalid release list from                           |
+      | insecure | 'http://localhost/' isn't a secure URL.             |
+      | loop     | Too many redirects while downloading                |
+      | otherkey | The download doesn't match the release's signature. |
+      | mismatch | The download doesn't match the release's signature. |
+      | corrupt  | The downloaded file isn't a valid phar archive.     |
+      | rollback | The download isn't version 1.0.1.                   |
+      | write    | Can't write                                         |
+      | rename   | Can't replace                                       |

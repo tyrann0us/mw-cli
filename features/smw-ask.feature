@@ -104,5 +104,5 @@ Feature: Run Semantic MediaWiki queries
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw smw ask needs Semantic MediaWiki 7 or later.
+      Error: `mw smw ask` needs Semantic MediaWiki 7 or later.
       """

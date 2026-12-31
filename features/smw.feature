@@ -79,7 +79,7 @@ Feature: Show Semantic MediaWiki's data
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     When I run "mw --quiet smw rebuild --yes"
     And I run "mw smw ask '[[Floors::+]]' --format=count"
@@ -132,7 +132,7 @@ Feature: Show Semantic MediaWiki's data
     When I try "mw smw rebuild Main_Page --query='[[Floors::3]]'"
     Then STDERR should contain:
       """
-      Error: Give either titles or --query, not both.
+      Error: --query can't be used with titles.
       """
     When I try "mw smw rebuild --query=' '"
     Then STDERR should contain:
@@ -158,5 +158,5 @@ Feature: Show Semantic MediaWiki's data
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw smw property list needs Semantic MediaWiki 7 or later.
+      Error: `mw smw property list` needs Semantic MediaWiki 7 or later.
       """

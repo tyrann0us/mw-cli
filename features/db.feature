@@ -264,7 +264,7 @@ Feature: Query the wiki's database and show its tables, size and status
       """
     And STDERR should contain:
       """
-      Warning: The wiki's caches may still hold data of the replaced rows. Run mw cache flush, and clear the object cache ($wgMainCacheType) if it is outside the database.
+      Warning: The wiki's caches may still hold data of the replaced rows. Run `mw cache flush`, and clear the object cache ($wgMainCacheType) if it is outside the database.
       """
     When I run "mw page get Dumped"
     Then STDOUT should be:
@@ -332,7 +332,7 @@ Feature: Query the wiki's database and show its tables, size and status
     When I try "mw db export /nonexistent/dump.sql"
     Then STDERR should contain:
       """
-      Error: Can't export the database to '/nonexistent/dump.sql'.
+      Error: Can't export the database to '/nonexistent/dump.sql': the file can't be written.
       """
     When I try "mw db import /nonexistent/dump.sql --yes"
     Then STDERR should contain:
@@ -380,7 +380,11 @@ Feature: Query the wiki's database and show its tables, size and status
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Can't import '/tmp/mw-cli-broken.sql'.
+      Error: Can't import '/tmp/mw-cli-broken.sql': 
+      """
+    And STDERR should contain:
+      """
+      nonexistent
       """
 
   Scenario: New rows after an import don't take the IDs of deleted ones

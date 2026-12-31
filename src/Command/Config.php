@@ -219,7 +219,7 @@ class Config extends Command
 
         $contents = self::read($file);
         [$updated, $added] = self::rewrite($contents, $name, $expr, $anchor, $placement);
-        self::checkSyntax($updated);
+        self::checkSyntax($file, $updated);
         self::write($file, $contents, $updated);
         return $added;
     }
@@ -237,9 +237,9 @@ class Config extends Command
         $tokens = token_get_all($contents);
         $insertAt = self::endOfCode($tokens);
         $atBoundary = self::statementBoundaryAt($tokens, $insertAt) !== null;
-        $atBoundary || Runner::error("The end of '$file' is not at a statement boundary.");
+        $atBoundary || Runner::error("The end of '$file' isn't at a statement boundary.");
         $updated = self::insertLine($contents, $insertAt, implode("\n", $statements));
-        self::checkSyntax($updated);
+        self::checkSyntax($file, $updated);
         return [$contents, $updated];
     }
 
@@ -286,7 +286,7 @@ class Config extends Command
         foreach (array_reverse($ranges) as [$start, $length]) {
             $updated = substr_replace($updated, '', $start, $length);
         }
-        $ranges === [] || $elsewhere !== [] || self::checkSyntax($updated);
+        $ranges === [] || $elsewhere !== [] || self::checkSyntax($file, $updated);
         return [$contents, $updated, array_values($elsewhere)];
     }
 
@@ -441,9 +441,9 @@ class Config extends Command
     }
 
     /**
-     * Fails if the contents of a settings file aren't valid PHP.
+     * Fails if $updated, the new contents of $file, isn't valid PHP.
      */
-    private static function checkSyntax(string $updated): void
+    private static function checkSyntax(string $file, string $updated): void
     {
         function_exists('exec') || Runner::error("Can't check syntax: exec() is disabled.");
         $tmpDir = sys_get_temp_dir();
@@ -457,7 +457,14 @@ class Config extends Command
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- the copy holds secrets; remove it first.
         @unlink($tmp);
         $wrote || Runner::error("Can't write a temporary file in '$tmpDir'.");
-        $code === 0 || Runner::error(trim(implode("\n", $output)));
+        if ($code !== 0) {
+            // PHP names the temporary file, which is gone, and may print its error twice.
+            $text = implode("\n", $output);
+            $found = preg_match('/error: +(.+) in .+ on line (\d+)/', $text, $match) === 1;
+            $error = $found ? "$match[1] on line $match[2]." : trim($text);
+            Runner::error("The change would make '" . basename($file)
+                . "' invalid PHP, so it wasn't written: $error");
+        }
     }
 
     /**
@@ -480,7 +487,7 @@ class Config extends Command
     {
         if ($raw) {
             if (trim($value) === '') {
-                Runner::error('Raw value cannot be empty.');
+                Runner::error("Raw value can't be empty.");
             }
             // `php -l` passes an undefined constant such as `yes`, which would then stop every
             // request and `mw` itself. Running the value to check it would run it in `mw`'s
@@ -531,12 +538,13 @@ class Config extends Command
         if ($tokenIndex === null) {
             Runner::error(
                 $anchor === null
-                    ? 'The end of the file is not at a top-level statement boundary. Use --anchor.'
-                    : "Anchor '$anchor' is not at a top-level statement boundary."
+                    ? "The end of the file isn't at a top-level statement boundary. Use --anchor."
+                    : "Anchor '$anchor' isn't at a top-level statement boundary."
             );
         }
         if (self::hasWriteAfter($tokens, $tokenIndex, $name)) {
-            Runner::error("Setting '$name' is written later in the file.");
+            Runner::error("Setting '$name' is written later in the file. Change it there, or use "
+                . '--anchor to add the new line after it.');
         }
         return [self::insertLine($contents, $insertAt, $statement), true];
     }

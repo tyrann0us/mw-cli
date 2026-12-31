@@ -55,7 +55,7 @@ class Abusefilter extends Command
     public function list(array $args, array $assocArgs): void
     {
         if (!$this->services()->getExtensionRegistry()->isLoaded('Abuse Filter')) {
-            Runner::error('mw abusefilter needs the AbuseFilter extension.');
+            Runner::error('`mw abusefilter` needs the AbuseFilter extension.');
         }
 
         $db = $this->services()->getConnectionProvider()->getReplicaDatabase();

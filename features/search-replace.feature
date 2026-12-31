@@ -36,7 +36,7 @@ Feature: Search and replace text in many pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     When I run "echo n | mw search-replace world there"
     Then STDERR should contain:

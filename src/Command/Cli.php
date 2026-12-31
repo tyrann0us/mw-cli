@@ -179,7 +179,7 @@ class Cli extends Command
     {
         $pharPath = Phar::running(false);
         if ($pharPath === '') {
-            Runner::error('mw cli update only works when running from a phar archive.');
+            Runner::error('`mw cli update` only works when running from a phar archive.');
         }
         (new PharUpdater())->update($pharPath, $assocArgs);
     }

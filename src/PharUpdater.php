@@ -51,7 +51,7 @@ final class PharUpdater
             static fn (string $name): bool => !empty($assocArgs[$name])
         ));
         if (count($scopes) > 1) {
-            Runner::error('Pass only one of --patch, --minor or --major.');
+            Runner::error('Use only one of --patch, --minor or --major.');
         }
         return $scopes[0] ?? null;
     }
@@ -123,7 +123,7 @@ final class PharUpdater
             try {
                 $runner = (new Phar($tmpPath))['src/Runner.php']->getContent();
             } catch (Throwable) {
-                Runner::error('Downloaded file is not a valid phar archive.');
+                Runner::error("The downloaded file isn't a valid phar archive.");
             }
             // The signature covers the file, not the tag it was published under, so an older
             // signed phar under a newer tag would pass it. Read the version without running it.

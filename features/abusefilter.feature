@@ -67,5 +67,5 @@ Feature: List AbuseFilter filters
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw abusefilter needs the AbuseFilter extension.
+      Error: `mw abusefilter` needs the AbuseFilter extension.
       """

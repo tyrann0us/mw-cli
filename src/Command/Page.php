@@ -1219,7 +1219,7 @@ class Page extends Command
     {
         $title = $this->existing([$args[0]])[0];
         if (!isset($assocArgs['edit']) && !isset($assocArgs['move'])) {
-            Runner::error('Pass --edit or --move.');
+            Runner::error('Use --edit or --move.');
         }
         $expiry = self::expiry((string) ($assocArgs['expiry'] ?? 'infinity'));
         [$limit, $expiries] = $this->restrictions($title, $assocArgs, $expiry);

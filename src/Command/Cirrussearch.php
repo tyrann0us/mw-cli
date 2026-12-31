@@ -46,13 +46,13 @@ class Cirrussearch extends Command
     public function index(array $args, array $assocArgs): void
     {
         if (!$this->services()->getExtensionRegistry()->isLoaded('CirrusSearch')) {
-            Runner::error('mw cirrussearch index needs the CirrusSearch extension.');
+            Runner::error('`mw cirrussearch index` needs the CirrusSearch extension.');
         }
 
         $from = self::positiveInt($assocArgs, 'from-id');
         $to = self::positiveInt($assocArgs, 'to-id');
         if ($from !== null && $to !== null && $from > $to) {
-            Runner::error('--from-id cannot be greater than --to-id.');
+            Runner::error("--from-id can't be greater than --to-id.");
         }
         $queue = !empty($assocArgs['queue']);
         // Without --queue, the script writes only to the search index. Its jobs go to the job

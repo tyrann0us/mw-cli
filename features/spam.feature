@@ -119,7 +119,7 @@ Feature: Remove spam links
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     Given a file "/tmp/lose.sql" with:
       """
