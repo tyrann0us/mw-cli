@@ -12,16 +12,95 @@ use MwCli\Runner;
 use MwCli\SmwQuery;
 use SMW\DataItems\Property;
 use SMW\DataTypeRegistry;
+use SMW\Query\PrintRequest;
 use SMW\RequestOptions;
 use SMW\Services\ServicesFactory;
 use SMW\Setup;
 
 /**
- * Shows and rebuilds Semantic MediaWiki's data.
+ * Queries, shows and rebuilds Semantic MediaWiki's data.
  */
 class Smw extends Command
 {
     public const GROUPS = ['property' => "Lists Semantic MediaWiki's properties."];
+
+    /**
+     * Runs a Semantic MediaWiki query and lists the pages it finds.
+     *
+     * The query uses #ask syntax: conditions, then printouts and parameters separated by `|`.
+     * Each page is a row with its title and one field per printout. Multiple values are
+     * joined with ", ".
+     *
+     * ## OPTIONS
+     *
+     * <query>
+     * : The query, e.g. '[[Category:Building]]|?Street'.
+     *
+     * [--limit=<n>]
+     * : Maximum number of results, up to Semantic MediaWiki's maximum. Defaults to its default
+     * limit. A warning says when there are more.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw smw ask '[[Category:Building]]|?Street'
+     *     mw smw ask '[[Street::Main Street]]' --limit=10 --field=title
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function ask(array $args, array $assocArgs): void
+    {
+        $this->needsSmw('mw smw ask');
+        // Split on single | outside [[ ]]. A double || is OR, as in [[A::x||y]] or
+        // [[A::x]] || [[B::y]].
+        $parts = preg_split('/(?<!\|)\|(?!\|)(?![^\[\]]*\]\])/', $args[0]) ?: [];
+        $params = array_map('trim', $parts);
+        // Output goes through --format. format=count or format=debug would change the query
+        // mode and limit.
+        $params = preg_grep('/^format\s*=/i', $params, PREG_GREP_INVERT) ?: [];
+        $limit = $this->limit($assocArgs);
+        if ($limit !== null) {
+            $params[] = "limit=$limit";
+        }
+        $smw = new SmwQuery(ServicesFactory::getInstance()->getStore(), RequestContext::getMain());
+        $result = $smw->fromParams($params);
+        // One field per printout, so the columns are the same with no results.
+        $fields = array_map(
+            static fn (PrintRequest $printout): string => $printout->isMode(PrintRequest::PRINT_THIS)
+                ? 'title'
+                : $printout->getLabel(),
+            $result->getPrintRequests()
+        );
+        $rows = [];
+        // A row is [] with mainlabel=- and no printouts, so compare with false.
+        for ($columns = $result->getNext(); $columns !== false; $columns = $result->getNext()) {
+            $row = [];
+            foreach ($columns as $i => $column) {
+                $values = [];
+                $value = $column->getNextDataValue();
+                while ($value) {
+                    $values[] = $value->getWikiValue();
+                    $value = $column->getNextDataValue();
+                }
+                $row[$fields[$i]] = implode(', ', $values);
+            }
+            $rows[] = $row;
+        }
+        Formatter::items($rows, $assocArgs, $fields);
+        // The limit may come from --limit, limit= or offset= in the query, or SMW's maximum.
+        if ($result->hasFurtherResults()) {
+            Runner::warning('There are more results than shown.');
+        }
+    }
 
     /**
      * Lists the properties with their type and how often they are used.

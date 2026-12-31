@@ -47,7 +47,7 @@ Other command-line tools for MediaWiki talk to a wiki through its web API, deplo
 | Caches, job queue, site stats, read-only, checks | ✓ ([`cache`](commands/cache.html), [`job`](commands/job.html), [`site`](commands/site.html)) | – | – | – | – | – | ✓ (jobs) | runJobs, showJobs |
 | Sitemap | ✓ ([`sitemap generate`](commands/sitemap/generate.html)) | – | – | – | – | ✓ | – | generateSitemap |
 | Interface messages, interwiki, namespaces | ✓ ([`message`](commands/message.html), [`interwiki`](commands/interwiki.html), [`namespace`](commands/namespace.html)) | – | – | – | ✓ (interwiki) | – | – | – |
-| Semantic MediaWiki, CirrusSearch, Translate, AbuseFilter | ✓ ([`smw`](commands/smw.html), [`search`](commands/search.html), [`translate`](commands/translate.html), [`abusefilter`](commands/abusefilter.html)) | – | – | – | – | – | – | per extension |
+| Semantic MediaWiki, CirrusSearch, Translate, AbuseFilter | ✓ ([`smw`](commands/smw.html), [`cirrussearch`](commands/cirrussearch.html), [`translate`](commands/translate.html), [`abusefilter`](commands/abusefilter.html)) | – | – | – | – | – | – | per extension |
 | Cargo: recreate tables | ✓ ([`cargo recreate`](commands/cargo/recreate.html)) | – | – | – | – | – | – | per extension |
 | Cargo: list tables and fields, query | ✓ ([`cargo tables`](commands/cargo/tables.html), [`cargo fields`](commands/cargo/fields.html), [`cargo query`](commands/cargo/query.html)) | – | – | ✓ | – | – | – | – |
 | Shell completion | ✓ ([`cli completions`](commands/cli/completions.html)) | ✓ | – | – | – | – | – | – |
