@@ -69,10 +69,11 @@ Feature: Show Semantic MediaWiki's data
       """
       Success: Rebuilt Semantic MediaWiki's data of pages 'Town Hall', 'Library'.
       """
-    When I run "mw ask '[[Floors::+]]' --format=ids"
+    When I run "mw ask '[[Floors::+]]' --field=title"
     Then STDOUT should be:
       """
-      Library Town Hall
+      Library
+      Town Hall
       """
     When I try "mw smw rebuild < /dev/null"
     Then the return code should be 1
@@ -109,7 +110,7 @@ Feature: Show Semantic MediaWiki's data
       """
       Success: Rebuilt Semantic MediaWiki's data of the pages that '[[Floors::3]]' finds.
       """
-    When I run "mw ask '[[Floors::5]]' --format=ids"
+    When I run "mw ask '[[Floors::5]]' --field=title"
     Then STDOUT should be:
       """
       Town Hall

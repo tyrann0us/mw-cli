@@ -95,7 +95,7 @@ $ mw job run --limit=100
 $ mw maint rebuildrecentchanges
 ```
 
-`mw help` lists all commands, and `mw help <command>` shows the options and examples of one. Lists take `--format=table|json|csv|yaml|ids|count`, `--fields=` and `--field=`, and most take `--limit=`.
+`mw help` lists all commands, and `mw help <command>` shows the options and examples of one. Lists take `--format=table|json|csv|yaml|count`, `--fields=` and `--field=`, and most take `--limit=`. Lists of things that have an ID, or a name without spaces such as a user group, also take `--format=ids`, which prints only those, separated by spaces.
 
 Edits are saved as the user given with `--user`, or as MediaWiki's "Maintenance script" user, so they show up in page history and recent changes like any other edit. `--quiet` hides success messages and warnings.
 

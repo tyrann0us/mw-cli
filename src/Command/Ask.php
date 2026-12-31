@@ -34,7 +34,7 @@ class Ask extends Command
      * limit. A warning says when there are more.
      *
      * [--format=<format>]
-     * : table, json, csv, yaml, ids or count.
+     * : table, json, csv, yaml or count.
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show.
@@ -45,7 +45,7 @@ class Ask extends Command
      * ## EXAMPLES
      *
      *     mw ask '[[Category:Building]]|?Street'
-     *     mw ask '[[Street::Main Street]]' --limit=10 --format=ids
+     *     mw ask '[[Street::Main Street]]' --limit=10 --field=title
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs

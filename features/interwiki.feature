@@ -26,6 +26,11 @@ Feature: Manage interwiki prefixes
       acronym
       arxiv
       """
+    When I run "mw interwiki list --limit=2 --format=ids"
+    Then STDOUT should be:
+      """
+      acronym arxiv
+      """
     When I run "mw interwiki list --no-local --format=csv"
     Then STDOUT should contain:
       """

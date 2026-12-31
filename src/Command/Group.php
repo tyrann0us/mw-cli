@@ -70,6 +70,6 @@ class Group extends Command
                 'rights' => implode(', ', $groups->rights($name)),
             ];
         }
-        Formatter::items($rows, $assocArgs, self::FIELDS);
+        Formatter::items($rows, $assocArgs, self::FIELDS, ids: 'group');
     }
 }

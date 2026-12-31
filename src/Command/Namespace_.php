@@ -51,7 +51,7 @@ class Namespace_ extends Command
         ksort($namespaces);
         // A wiki has a few dozen namespaces at most, so they are cut here, not in a query.
         $ids = array_slice(array_keys($namespaces), 0, $this->limit($assocArgs));
-        Formatter::items(array_map([$this, 'row'], $ids), $assocArgs, self::FIELDS);
+        Formatter::items(array_map([$this, 'row'], $ids), $assocArgs, self::FIELDS, ids: 'id');
     }
 
     /**

@@ -14,6 +14,11 @@ Feature: Manage user accounts
       """
       Admin
       """
+    When I run "mw user list --group=sysop --fields=name --format=ids"
+    Then STDOUT should be like:
+      """
+      {id}
+      """
     When I run "mw user create 'Bot one'"
     And I run "mw user list --prefix=bot_ --field=name"
     Then STDOUT should be:
@@ -248,6 +253,11 @@ Feature: Manage user accounts
     Then STDOUT should contain:
       """
       {"right":"delete"}
+      """
+    When I run "mw user list-rights Alice --format=ids | tr ' ' '\n' | grep -x createtalk"
+    Then STDOUT should be:
+      """
+      createtalk
       """
     When I run "mw user list-rights Alice --limit=2 --format=count"
     Then STDOUT should be:

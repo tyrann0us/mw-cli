@@ -131,7 +131,7 @@ class User extends Command
             $rows[(int) $row->user_id] = $row;
         }
         // The groups take a query of their own, so only when they are shown.
-        // ids and count print no groups unless --fields or --field asks for them.
+        // ids and count print no groups unless --field asks for them.
         $ids = in_array(Format::fromOption($assocArgs), [Format::Ids, Format::Count], true);
         $default = $ids ? '' : 'groups';
         $shown = isset($assocArgs['field']) ? [$assocArgs['field']]
@@ -141,7 +141,8 @@ class User extends Command
         foreach ($rows as $id => $row) {
             $items[] = self::item($row, $groups[$id] ?? []);
         }
-        Formatter::items($items, $assocArgs, ['id', 'name', 'email', 'registration', 'groups']);
+        $fields = ['id', 'name', 'email', 'registration', 'groups'];
+        Formatter::items($items, $assocArgs, $fields, ids: 'id');
     }
 
     /**
@@ -469,7 +470,8 @@ class User extends Command
         Formatter::items(
             array_map(static fn (string $right): array => ['right' => $right], $rights),
             $assocArgs,
-            ['right']
+            ['right'],
+            ids: 'right'
         );
     }
 

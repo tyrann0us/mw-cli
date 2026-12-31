@@ -137,7 +137,8 @@ class Page extends Command
                 'parent' => (int) $row->rev_parent_id ?: null,
             ];
         }
-        Formatter::items($rows, $assocArgs, ['id', 'timestamp', 'user', 'size', 'comment'], $count);
+        $fields = ['id', 'timestamp', 'user', 'size', 'comment'];
+        Formatter::items($rows, $assocArgs, $fields, $count, ids: 'id');
     }
 
     /**
@@ -385,7 +386,7 @@ class Page extends Command
         }
         $query->select($store->getSelectFields())->orderBy($columns, $direction);
         $rows = $this->pageRows($db, $query, $columns, $direction, $limit);
-        Formatter::items($rows, $assocArgs, ['id', 'title']);
+        Formatter::items($rows, $assocArgs, ['id', 'title'], ids: 'id');
     }
 
     /**
@@ -662,7 +663,7 @@ class Page extends Command
      * : List at most this many categories.
      *
      * [--format=<format>]
-     * : table, json, csv, yaml, ids or count.
+     * : table, json, csv, yaml or count.
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: title (the category's title, as in `mw category list`).

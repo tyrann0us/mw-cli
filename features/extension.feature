@@ -59,6 +59,13 @@ Feature: List extensions
       """
       2
       """
+    # A name can contain spaces, as Abuse Filter does.
+    When I try "mw extension list --format=ids"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid format. Use one of: table, json, csv, yaml, count.
+      """
     When I try "mw extension list --status=loaded"
     Then the return code should be 1
     And STDERR should contain:

@@ -219,8 +219,7 @@ class Db extends Command
      */
     public function query(array $args, array $assocArgs): void
     {
-        $formats = [Format::Table, Format::Json, Format::Csv, Format::Yaml, Format::Count];
-        $format = Format::fromOption($assocArgs, $formats);
+        $format = Format::fromOption($assocArgs, Format::WITHOUT_IDS);
         if (!isset($args[0]) && stream_isatty(STDIN)) {
             Runner::error('Pass the SQL as an argument or on stdin.');
         }

@@ -23,12 +23,15 @@ class Formatter
      * @param array<string,string|bool> $assoc
      * @param string[] $defaultFields Shown unless --fields is passed.
      * @param int|null $count For --format=count, if the rows aren't all of them.
+     * @param string|null $ids The field --format=ids prints, whatever --fields says. Scripts split
+     *     the output at spaces, so only a field whose values have none. Null refuses the format.
      */
     public static function items(
         array|Iterator $rows,
         array $assoc,
         array $defaultFields,
-        ?int $count = null
+        ?int $count = null,
+        ?string $ids = null
     ): void {
 
         $iterator = is_array($rows) ? new ArrayIterator($rows) : $rows;
@@ -37,7 +40,7 @@ class Formatter
         // A generator without rows has finished and can't be read again.
         $first === null && $iterator = new ArrayIterator([]);
         $fields = self::fields($assoc, $defaultFields, $first);
-        $format = Format::fromOption($assoc);
+        $format = Format::fromOption($assoc, $ids === null ? Format::WITHOUT_IDS : null);
         // Each format reads the rows from the start again, which a generator allows before its
         // second row.
         $rows = self::map($iterator, static fn (array $row): array => self::pick($row, $fields));
@@ -61,7 +64,7 @@ class Formatter
             ),
             Format::Csv => self::csv($fields, $rows),
             Format::Yaml => self::yamlList($rows),
-            Format::Ids => self::ids($rows, $fields),
+            Format::Ids => self::ids($iterator, (string) $ids),
             Format::Count => print ($count ?? iterator_count($iterator)) . "\n",
             default => self::table($fields, $rows),
         };
@@ -203,14 +206,14 @@ class Formatter
     }
 
     /**
-     * @param Generator<int,array<string,mixed>> $rows
-     * @param string[] $fields
+     * @param iterable<array<string,mixed>> $rows
      */
-    private static function ids(Generator $rows, array $fields): void
+    private static function ids(iterable $rows, string $field): void
     {
-        $fields || Runner::error('There is no field to print.');
-        foreach ($rows as $index => $row) {
-            echo $index ? ' ' : '', self::scalar($row[$fields[0]]);
+        $space = '';
+        foreach ($rows as $row) {
+            echo $space, self::scalar($row[$field]);
+            $space = ' ';
         }
         echo "\n";
     }

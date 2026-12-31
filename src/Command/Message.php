@@ -180,7 +180,7 @@ class Message extends Command
             }
             unset($row);
         }
-        Formatter::items($rows, $assocArgs, $defaults);
+        Formatter::items($rows, $assocArgs, $defaults, ids: 'key');
     }
 
     /**

@@ -44,6 +44,12 @@ Feature: List skins
       """
       Vector
       """
+    When I try "mw skin list --format=ids"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid format. Use one of: table, json, csv, yaml, count.
+      """
     When I try "mw skin list --status=default"
     Then the return code should be 1
     And STDERR should contain:

@@ -177,7 +177,7 @@ class Block extends Command
                 'sitewide' => (bool) $row->bl_sitewide,
             ];
         }
-        Formatter::items($rows, $assocArgs, ['id', 'target', 'expiry', 'reason']);
+        Formatter::items($rows, $assocArgs, ['id', 'target', 'expiry', 'reason'], ids: 'id');
     }
 
     /**

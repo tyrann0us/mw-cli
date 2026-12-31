@@ -16,6 +16,8 @@ enum Format: string
     case Ids = 'ids';
     case Count = 'count';
 
+    public const WITHOUT_IDS = [self::Table, self::Json, self::Csv, self::Yaml, self::Count];
+
     /**
      * The --format option, table if it's left out.
      *

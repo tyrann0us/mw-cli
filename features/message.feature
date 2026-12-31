@@ -51,6 +51,11 @@ Feature: Read, change and list interface messages
       """
       {"key":"mainpage-description","customized":true,"value":"Start here"}
       """
+    When I run "mw message list --customized --search='main*' --format=ids"
+    Then STDOUT should be:
+      """
+      mainpage-description
+      """
     When I run "mw message list --search='MAINPAGE*' --limit=1 --field=key"
     Then STDOUT should be:
       """

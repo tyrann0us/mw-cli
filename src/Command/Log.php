@@ -87,7 +87,7 @@ class Log extends Command
             $rows[] = self::row($row, $formatter);
         }
         $defaultFields = ['id', 'timestamp', 'type', 'action', 'title', 'user'];
-        Formatter::items($rows, $assocArgs, $defaultFields, $count);
+        Formatter::items($rows, $assocArgs, $defaultFields, $count, ids: 'id');
     }
 
     /**
