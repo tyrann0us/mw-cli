@@ -23,8 +23,7 @@ enum ExtensionStatus: string
         if ($status === null) {
             return null;
         }
-        $statuses = implode(', ', array_column(self::cases(), 'value'));
-        return self::tryFrom((string) $status)
-            ?? Runner::error("Invalid status '$status'. Use one of: $statuses.");
+        $statuses = array_column(self::cases(), 'value');
+        return self::from(Command::known([(string) $status], $statuses, 'status')[0]);
     }
 }

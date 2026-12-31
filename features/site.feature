@@ -211,7 +211,7 @@ Feature: Show information about the wiki
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown check 'nonsense'. Use one of: captcha, debug, debug-log, job-queue, read-only, secret-key, uploads.
+      Error: Invalid check 'nonsense'. Use one of: captcha, debug, debug-log, job-queue, read-only, secret-key, uploads.
       """
 
   Scenario: A long job queue makes the site check warn

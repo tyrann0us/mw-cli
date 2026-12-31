@@ -36,7 +36,7 @@ Feature: Show the configuration
     When I try "mw config get Sitename --format=yaml"
     Then STDERR should contain:
       """
-      Error: Invalid format. Use one of: var_export, json.
+      Error: Invalid format 'yaml'. Use one of: var_export, json.
       """
 
   Scenario: Settings are listed, filtered by name

@@ -591,13 +591,8 @@ class Page extends Command
         ];
         $orderBy = (string) ($assocArgs['orderby'] ?? 'title');
         $order = (string) ($assocArgs['order'] ?? 'asc');
-        if (!isset($columns[$orderBy])) {
-            Runner::error("Invalid orderby '$orderBy'. Use one of: "
-                . implode(', ', array_keys($columns)) . '.');
-        }
-        if (!in_array($order, ['asc', 'desc'], true)) {
-            Runner::error("Invalid order '$order'. Use one of: asc, desc.");
-        }
+        self::known([$orderBy], array_keys($columns), 'orderby');
+        self::known([$order], ['asc', 'desc'], 'order');
         return [$columns[$orderBy], strtoupper($order)];
     }
 
@@ -1266,10 +1261,7 @@ class Page extends Command
                 $expiries[$action] = $store->getRestrictionExpiry($title, $action);
                 continue;
             }
-            if (!is_string($level) || ($level !== 'all' && !in_array($level, $levels, true))) {
-                $allowed = implode(', ', $levels);
-                Runner::error("Invalid --$action level '$level'. Use all, $allowed.");
-            }
+            [$level] = self::known([(string) $level], ['all', ...$levels], "--$action level");
             $limit[$action] = $level === 'all' ? '' : $level;
             $expiries[$action] = $expiry;
         }

@@ -158,22 +158,22 @@ abstract class Command
     }
 
     /**
-     * The names without duplicates, if all are known, or fails naming the unknown ones.
+     * The names without duplicates, if all are known, or fails naming the unknown ones and
+     * listing the known ones in the order given. Every option or argument with a fixed set of
+     * values is checked here, also those of the shared classes and enums.
      *
      * @param string[] $names
      * @param string[] $known
      * @param string $what What the names are, such as 'group'.
      * @return string[]
      */
-    protected static function known(array $names, array $known, string $what): array
+    public static function known(array $names, array $known, string $what): array
     {
         $unknown = array_diff($names, $known);
         if ($unknown) {
-            $known = array_unique($known);
-            sort($known);
             $what .= count($unknown) === 1 ? '' : 's';
-            $list = implode("', '", $unknown);
-            Runner::error("Unknown $what '$list'. Use one of: " . implode(', ', $known) . '.');
+            Runner::error("Invalid $what " . self::quoted($unknown) . '. Use one of: '
+                . implode(', ', array_unique($known)) . '.');
         }
         return array_values(array_unique($names));
     }

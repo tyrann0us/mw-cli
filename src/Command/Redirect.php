@@ -250,11 +250,7 @@ class Redirect extends Command
     {
         $types = self::TYPES;
         if (isset($assocArgs['type'])) {
-            $type = (string) $assocArgs['type'];
-            in_array($type, self::TYPES, true) || Runner::error(
-                "Invalid type '$type'. Use one of: " . implode(', ', self::TYPES) . '.'
-            );
-            $types = [$type];
+            $types = self::known([(string) $assocArgs['type']], self::TYPES, 'type');
         }
         $db = $this->services()->getConnectionProvider()->getReplicaDatabase();
         $titles = $this->services()->getTitleFactory();

@@ -288,9 +288,7 @@ final class ExtensionInstaller
         if (!$asked) {
             return $rows;
         }
-        $filter === null || in_array($filter, self::UPDATES, true) || Runner::error(
-            "Invalid --update '$filter'. Use one of: " . implode(', ', self::UPDATES) . '.'
-        );
+        $filter === null || Command::known([(string) $filter], self::UPDATES, '--update');
         $directory = realpath($this->directory);
         $dirs = [];
         foreach ($rows as $i => $row) {

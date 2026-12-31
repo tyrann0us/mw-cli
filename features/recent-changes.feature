@@ -87,7 +87,7 @@ Feature: List recent changes
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid type. Use one of: edit, new, log.
+      Error: Invalid type 'delete'. Use one of: edit, new, log.
       """
     When I try "mw recent-changes list --limit=0"
     Then the return code should be 1

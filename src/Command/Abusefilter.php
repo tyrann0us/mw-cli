@@ -15,7 +15,12 @@ use stdClass;
  */
 class Abusefilter extends Command
 {
-    private const STATUSES = ['enabled', 'disabled', 'deleted'];
+    // The values of --status, with their conditions.
+    private const STATUSES = [
+        'enabled' => ['af_enabled' => 1, 'af_deleted' => 0],
+        'disabled' => ['af_enabled' => 0, 'af_deleted' => 0],
+        'deleted' => ['af_deleted' => 1],
+    ];
 
     /**
      * Lists the AbuseFilter filters, sorted by ID.
@@ -65,15 +70,8 @@ class Abusefilter extends Command
 
         if (isset($assocArgs['status'])) {
             $status = (string) $assocArgs['status'];
-            $where = match ($status) {
-                'enabled' => ['af_enabled' => 1, 'af_deleted' => 0],
-                'disabled' => ['af_enabled' => 0, 'af_deleted' => 0],
-                'deleted' => ['af_deleted' => 1],
-                default => Runner::error(
-                    "Unknown status '$status'. Use one of: " . implode(', ', self::STATUSES) . '.'
-                ),
-            };
-            $query->where($where);
+            self::known([$status], array_keys(self::STATUSES), 'status');
+            $query->where(self::STATUSES[$status]);
         }
         $this->applyLimit($query, $assocArgs);
 

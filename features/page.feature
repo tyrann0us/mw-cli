@@ -293,7 +293,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid field: bogus.
+      Error: Invalid field 'bogus'. Use one of: id, title, namespace, redirect, size, touched, latest, model.
       """
 
   Scenario: List pages in a category
@@ -621,7 +621,7 @@ Feature: Read, edit and manage pages
     When I try "mw page protect Main_Page --edit=nope"
     Then STDERR should contain:
       """
-      Error: Invalid --edit level 'nope'. Use all, autoconfirmed, sysop.
+      Error: Invalid --edit level 'nope'. Use one of: all, autoconfirmed, sysop.
       """
     When I try "mw page protect Main_Page --edit=sysop --expiry=yesterday"
     Then STDERR should contain:
@@ -1003,7 +1003,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid field: bogus.
+      Error: Invalid field 'bogus'. Use one of: id, timestamp, user, size, minor, comment, parent.
       """
 
   Scenario: History and revisions check their input and hide what was hidden

@@ -145,7 +145,7 @@ class FormatterTest extends TestCase
     {
         $this->expectException(ExitException::class);
         $this->expectExceptionMessage(
-            'Invalid format. Use one of: table, json, csv, yaml, count.'
+            "Invalid format 'ids'. Use one of: table, json, csv, yaml, count."
         );
         Formatter::items(self::ROWS, ['format' => 'ids'], ['title']);
     }
@@ -153,7 +153,7 @@ class FormatterTest extends TestCase
     public function testInvalidFieldFails(): void
     {
         $this->expectException(ExitException::class);
-        $this->expectExceptionMessage('Invalid field: nope.');
+        $this->expectExceptionMessage("Invalid field 'nope'. Use one of: id, title, ns.");
         Formatter::items(self::ROWS, ['fields' => 'id,nope'], ['id']);
     }
 

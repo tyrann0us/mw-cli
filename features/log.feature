@@ -31,7 +31,7 @@ Feature: List log entries
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown log type 'nope'. Use one of:
+      Error: Invalid log type 'nope'. Use one of:
       """
     And STDERR should contain:
       """

@@ -295,10 +295,7 @@ class Db extends Command
     {
         $limit = $this->limit($assocArgs);
         $unit = isset($assocArgs['size-format']) ? (string) $assocArgs['size-format'] : null;
-        if ($unit !== null && !isset(self::UNITS[$unit])) {
-            Runner::error("Invalid size format '$unit'. Use one of: "
-                . implode(', ', array_keys(self::UNITS)) . '.');
-        }
+        $unit === null || self::known([$unit], array_keys(self::UNITS), 'size format');
         $db = $this->connection();
         $type = $db->getType();
         $tables = $this->sizes($db) ?? Runner::error("Unsupported database type '$type'.");

@@ -58,7 +58,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown group 'nope'. Use one of: bot, bureaucrat,
+      Error: Invalid group 'nope'. Use one of: bot, bureaucrat,
       """
 
   Scenario: Create users
@@ -186,7 +186,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown groups 'nope', 'other'. Use one of:
+      Error: Invalid groups 'nope', 'other'. Use one of:
       """
     When I try "mw user add-group Nobody sysop"
     Then the return code should be 1
@@ -733,7 +733,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown grant 'nope'. Use one of:
+      Error: Invalid grant 'nope'. Use one of:
       """
     When I run "mw user bot-password create Alice Importer --grants=editpage,createeditmovepage"
     Then STDOUT should contain:

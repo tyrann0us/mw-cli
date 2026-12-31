@@ -61,7 +61,7 @@ Feature: List AbuseFilter filters
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown status 'bogus'. Use one of: enabled, disabled, deleted.
+      Error: Invalid status 'bogus'. Use one of: enabled, disabled, deleted.
       """
     When I try "MW_CLI_TEST_NO_ABUSEFILTER=1 mw abusefilter list"
     Then the return code should be 1

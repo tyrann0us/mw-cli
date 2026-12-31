@@ -72,7 +72,7 @@ Feature: Query the wiki's database and show its tables, size and status
     When I try "mw db query 'SELECT 1' --format=ids"
     Then STDERR should contain:
       """
-      Error: Invalid format. Use one of: table, json, csv, yaml, count.
+      Error: Invalid format 'ids'. Use one of: table, json, csv, yaml, count.
       """
     When I try "script -qec 'mw db query' /dev/null"
     Then STDOUT should contain:

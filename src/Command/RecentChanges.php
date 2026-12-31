@@ -8,7 +8,6 @@ use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Title\TitleFormatter;
 use MwCli\Command;
 use MwCli\Formatter;
-use MwCli\Runner;
 use stdClass;
 use Wikimedia\Rdbms\IReadableDatabase;
 use Wikimedia\Rdbms\SelectQueryBuilder;
@@ -111,9 +110,7 @@ class RecentChanges extends Command
             ]);
         }
         if (isset($assocArgs['type'])) {
-            if (!in_array($assocArgs['type'], self::TYPES, true)) {
-                Runner::error('Invalid type. Use one of: ' . implode(', ', self::TYPES) . '.');
-            }
+            self::known([(string) $assocArgs['type']], self::TYPES, 'type');
             $query->andWhere(['rc_source' => 'mw.' . $assocArgs['type']]);
         }
     }

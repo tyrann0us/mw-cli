@@ -48,9 +48,7 @@ class Config extends Command
     public function get(array $args, array $assocArgs): void
     {
         $format = (string) ($assocArgs['format'] ?? 'var_export');
-        if (!in_array($format, self::GET_FORMATS, true)) {
-            Runner::error('Invalid format. Use one of: ' . implode(', ', self::GET_FORMATS) . '.');
-        }
+        self::known([$format], self::GET_FORMATS, 'format');
         $settings = self::settings();
         $name = array_key_exists($args[0], $settings) ? $args[0] : "wg{$args[0]}";
         if (!array_key_exists($name, $settings)) {
@@ -167,10 +165,7 @@ class Config extends Command
             Runner::error('--placement needs --anchor.');
         }
         $placement = (string) ($assocArgs['placement'] ?? 'after');
-        if (!in_array($placement, self::PLACEMENTS, true)) {
-            $valid = implode(', ', self::PLACEMENTS);
-            Runner::error("Invalid placement '$placement'. Use one of: $valid.");
-        }
+        self::known([$placement], self::PLACEMENTS, 'placement');
         $settings = self::settings();
         $name = array_key_exists($args[0], $settings) ? $args[0] : "wg{$args[0]}";
         if (!array_key_exists($name, $settings)) {
