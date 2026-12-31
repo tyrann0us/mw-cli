@@ -289,6 +289,35 @@ class Core extends Command
      * puts the files back and says where the backup is. Afterwards the wiki is read-only if the
      * database update had started or a file couldn't be put back, and editable otherwise.
      *
+     * After a failed database update, the files are back at the old version, but the database can
+     * be half updated. If the error says that not all files are back, copy the backup's files/ over
+     * the wiki's directory first. Restore the database while the wiki is still read-only. Edits
+     * saved while the database update ran are lost, because the wiki is editable during that step.
+     *
+     * On MySQL and MariaDB, use the mysql client, as `mw db import` refuses a read-only wiki. Run
+     * it in the backup's directory with the server, user and database from LocalSettings.php. A
+     * port in $wgDBserver goes into --port, a socket into --socket. Tables that the update added
+     * stay in the database; the old version doesn't use them.
+     *
+     *       cat database.sql | mysql --host=localhost --user=wiki --password my_wiki
+     *
+     * On SQLite, stop the web server and everything else that uses the wiki, such as cron jobs.
+     * Then copy the backup over the database file, which must belong to the same owner as before.
+     * `mw config get SQLiteDataDir` prints its directory, and `mw config get DBname` its name
+     * without .sqlite. If a file with the same name and -wal at the end is next to it, move that
+     * away first, or the database stays half updated without an error.
+     *
+     *       cp database.sqlite /var/www/data/my_wiki.sqlite
+     *
+     * Then make the wiki editable again and clear its caches:
+     *
+     *       mw site read-only deactivate
+     *       mw cache flush
+     *
+     * If $wgMainCacheType keeps the object cache outside the restored database, clear that too.
+     * Otherwise pages can show the text of lost edits. On SQLite, CACHE_DB can be a file of its
+     * own, wikicache.sqlite.
+     *
      * After an update, only the wiki's newest 3 backups stay, and the cache keeps the tarballs
      * of the newest 3 versions. `keep = 5` in ~/.mw/config.ini or mw.ini changes that number;
      * `keep = 0` keeps everything.

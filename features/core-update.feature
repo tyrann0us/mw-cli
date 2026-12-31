@@ -138,6 +138,54 @@ Feature: Update MediaWiki
       . Not all of its files are back at
       """
 
+  Scenario: The backup restores the database after a failed update, as the help describes
+    # An update.php that renames a page, drops a table and adds one before it fails.
+    Given a file "/var/www/html/scenario/src/new/maintenance/update.php" with:
+      """
+      <?php
+      foreach (["UPDATE page SET page_title = 'Half' WHERE page_namespace = 0 AND page_title = 'Main_Page'", 'DROP TABLE updatelog', 'CREATE TABLE half (a INT)'] as $sql) {
+          passthru('mw --path=/tmp/mw-cli-wiki db query ' . escapeshellarg($sql));
+      }
+      exit(1);
+      """
+    And a file "/var/www/html/scenario/title.sql" with:
+      """
+      SELECT page_title FROM page WHERE page_namespace = 0 AND page_title IN ('Main_Page', 'Half');
+      """
+    And a file "/var/www/html/scenario/restore.sh" with:
+      """
+      set -e
+      cd /tmp/mw-cli-wiki
+      B=$(echo /root/.mw/backups/*/*)
+      if [ "$(mw config get DBtype)" = sqlite ]; then
+        cp $B/database.sqlite $(mw config get SQLiteDataDir)/$(mw config get DBname).sqlite
+      else
+        cat $B/database.sql | mysql --host=db --user=root --password=root wiki
+      fi
+      mw site read-only deactivate
+      mw cache flush
+      """
+    When I run "sh /var/www/html/scenario/pack.sh"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:/var/www/html/scenario/bin mw --path=/tmp/mw-cli-wiki core update --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      , and the wiki is read-only. The backup is in
+      """
+    When I run "mw db query --field=page_title < /var/www/html/scenario/title.sql"
+    Then STDOUT should be:
+      """
+      Half
+      """
+    When I run "sh /var/www/html/scenario/restore.sh"
+    And I run "mw db query --field=page_title < /var/www/html/scenario/title.sql"
+    Then STDOUT should be:
+      """
+      Main_Page
+      """
+    And I run "echo Restored | mw page update Main_Page"
+    And I run "mw core update-db --yes"
+
   Scenario: update keeps read-only mode that someone switches on while it asks
     # Answers the question only once the wiki is read-only.
     Given a file "/var/www/html/scenario/answer.sh" with:
