@@ -20,7 +20,7 @@ Other command-line tools for MediaWiki talk to a wiki through its web API, deplo
 | Move, delete, undelete, protect | ✓ ([`page move`](commands/page/move.html), [`page delete`](commands/page/delete.html), [`page undelete`](commands/page/undelete.html), [`page protect`](commands/page/protect.html)) | ✓ (move, delete) | – | – | ✓ | – | – | moveBatch, deleteBatch, protect |
 | List pages with filters | ✓ ([`page list`](commands/page/list.html)) | ✓ | – | – | ✓ | – | – | – |
 | Full-text search | ✓ ([`page list`](commands/page/list.html)) | – | – | ✓ | ✓ | – | – | – |
-| Links, transclusions, backlinks | ✓ ([`page links`](commands/page/links.html), [`transclusions`](commands/transclusions.html), [`backlinks`](commands/backlinks.html)) | – | – | ✓ (transclusions) | – | – | – | – |
+| Links, transclusions, backlinks | ✓ ([`page links`](commands/page/links.html), [`page transclusions`](commands/page/transclusions.html), [`page backlinks`](commands/page/backlinks.html)) | – | – | ✓ (transclusions) | – | – | – | – |
 | Purge, parse | ✓ ([`page purge`](commands/page/purge.html), [`parse`](commands/parse.html)) | – | – | ✓ | ✓ (touch) | – | – | purgeList |
 | Search and replace across pages | ✓ ([`search-replace`](commands/search-replace.html)) | – | – | ✓ (one page) | ✓ | – | – | – |
 | Export or import pages as wikitext files | ✓ ([`export`](commands/export.html), [`import`](commands/import.html)) | ✓ (bulk JSONL) | ✓ | – | ✓ | – | – | importTextFiles |

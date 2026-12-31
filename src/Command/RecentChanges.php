@@ -51,13 +51,13 @@ class RecentChanges extends Command
      *
      * ## EXAMPLES
      *
-     *     mw recent-changes --limit=10
-     *     mw recent-changes --by=Admin --type=new --field=title
+     *     mw recent-changes list --limit=10
+     *     mw recent-changes list --by=Admin --type=new --field=title
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
      */
-    public function __invoke(array $args, array $assocArgs): void
+    public function list(array $args, array $assocArgs): void
     {
         $dbr = $this->services()->getConnectionProvider()->getReplicaDatabase();
         $query = $dbr->newSelectQueryBuilder()

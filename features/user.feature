@@ -152,7 +152,7 @@ Feature: Manage user accounts
       """
       sysop
       """
-    When I run "mw recent-changes --type=log --fields=title,action,comment --limit=2"
+    When I run "mw recent-changes list --type=log --fields=title,action,comment --limit=2"
     Then STDOUT should contain:
       """
       User:Alice	rights/rights	Trusted

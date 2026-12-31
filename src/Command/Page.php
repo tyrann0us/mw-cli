@@ -20,6 +20,7 @@ use MwCli\Command;
 use MwCli\ExitException;
 use MwCli\Format;
 use MwCli\Formatter;
+use MwCli\LinkingPages;
 use MwCli\Runner;
 use StatusValue;
 use stdClass;
@@ -853,6 +854,93 @@ class Page extends Command
         $fields = ['link_namespace' => (string) $namespace, 'link_title' => $column];
         $info = ['tables' => [$table], 'fields' => $fields, 'joins' => []];
         return [$from, $info, 'link_namespace', 'link_title'];
+    }
+
+    /**
+     * Lists pages that link to a page.
+     *
+     * ## OPTIONS
+     *
+     * <title>
+     * : The page that is linked to.
+     *
+     * [--namespace=<ns>]
+     * : Only list pages in this namespace: a number (0 for main) or a name.
+     *
+     * [--limit=<n>]
+     * : List at most this many pages.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml, ids or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: id, title, namespace. Default: id, title.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw page backlinks Main_Page
+     *     mw page backlinks "Help:Contents" --namespace=Help --field=title
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function backlinks(array $args, array $assocArgs): void
+    {
+        $this->printLinkingPages('pagelinks', $args[0], $assocArgs);
+    }
+
+    /**
+     * Lists pages that transclude a page, usually a template.
+     *
+     * ## OPTIONS
+     *
+     * <title>
+     * : The transcluded page. Without a namespace it's a template (Infobox is Template:Infobox).
+     *
+     * [--namespace=<ns>]
+     * : Only list pages in this namespace: a number (0 for main) or a name.
+     *
+     * [--limit=<n>]
+     * : List at most this many pages.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml, ids or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: id, title, namespace. Default: id, title.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw page transclusions Infobox
+     *     mw page transclusions Template:Stub --format=count
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function transclusions(array $args, array $assocArgs): void
+    {
+        $this->printLinkingPages('templatelinks', $args[0], $assocArgs);
+    }
+
+    /**
+     * Lists the pages with an entry for the title in the links table.
+     *
+     * @param 'pagelinks'|'templatelinks' $table
+     * @param array<string,string|bool> $assocArgs
+     */
+    private function printLinkingPages(string $table, string $title, array $assocArgs): void
+    {
+        $namespace = isset($assocArgs['namespace'])
+            ? $this->namespace((string) $assocArgs['namespace']) : null;
+        $pages = new LinkingPages($this->services(), $this->linksDatabase());
+        $rows = $pages->find($table, $title, $namespace, $this->limit($assocArgs));
+        Formatter::items($rows, $assocArgs, ['id', 'title'], ids: 'id');
     }
 
     /**

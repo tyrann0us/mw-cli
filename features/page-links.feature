@@ -8,51 +8,51 @@ Feature: List links between pages
     And I run "mw maint runJobs --quiet"
 
   Scenario: Backlinks lists the linking pages
-    When I run "mw backlinks Target"
+    When I run "mw page backlinks Target"
     Then STDOUT should be like:
       """
       id	title
       {id}	Linker
       {id}	Help:Linker
       """
-    When I run "mw backlinks Target --namespace=help --format=json --fields=title,namespace"
+    When I run "mw page backlinks Target --namespace=help --format=json --fields=title,namespace"
     Then STDOUT should be:
       """
       [{"title":"Help:Linker","namespace":12}]
       """
-    When I run "mw backlinks Target --namespace=0 --field=title"
+    When I run "mw page backlinks Target --namespace=0 --field=title"
     Then STDOUT should be:
       """
       Linker
       """
-    When I run "mw backlinks Target --limit=1 --field=title"
+    When I run "mw page backlinks Target --limit=1 --field=title"
     Then STDOUT should be:
       """
       Linker
       """
-    When I run "mw backlinks Loner --format=count"
+    When I run "mw page backlinks Loner --format=count"
     Then STDOUT should be:
       """
       0
       """
 
   Scenario: Transclusions lists the pages that use a template
-    When I run "mw transclusions Greeting --field=title"
+    When I run "mw page transclusions Greeting --field=title"
     Then STDOUT should be:
       """
       Linker
       """
-    When I run "mw transclusions Greeting --format=ids"
+    When I run "mw page transclusions Greeting --format=ids"
     Then STDOUT should be like:
       """
       {id}
       """
-    When I run "mw transclusions Greeting --limit=1 --format=count"
+    When I run "mw page transclusions Greeting --limit=1 --format=count"
     Then STDOUT should be:
       """
       1
       """
-    When I run "mw transclusions Template:Greeting --namespace='Help talk' --format=count"
+    When I run "mw page transclusions Template:Greeting --namespace='Help talk' --format=count"
     Then STDOUT should be:
       """
       0
@@ -110,41 +110,41 @@ Feature: List links between pages
       """
 
   Scenario: Bad titles and namespaces fail
-    When I try "mw backlinks '[[Target'"
+    When I try "mw page backlinks '[[Target'"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Invalid title '[[Target'.
       """
-    When I try "mw backlinks Special:Version"
+    When I try "mw page backlinks Special:Version"
     Then STDERR should contain:
       """
       Error: Invalid title 'Special:Version'.
       """
-    When I try "mw backlinks '#Section'"
+    When I try "mw page backlinks '#Section'"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Invalid title '#Section'.
       """
-    When I try "mw transclusions '#Section'"
+    When I try "mw page transclusions '#Section'"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Invalid title '#Section'.
       """
-    When I try "mw transclusions Template:Greeting --namespace=Nope"
+    When I try "mw page transclusions Template:Greeting --namespace=Nope"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Unknown namespace 'Nope'.
       """
-    When I try "mw backlinks Target --namespace=99"
+    When I try "mw page backlinks Target --namespace=99"
     Then STDERR should contain:
       """
       Error: Unknown namespace '99'.
       """
-    When I try "mw backlinks Target --namespace="
+    When I try "mw page backlinks Target --namespace="
     Then STDERR should contain:
       """
       Error: Unknown namespace ''.

@@ -976,7 +976,7 @@ Feature: Read, edit and manage pages
       """
       52
       """
-    When I run "mw recent-changes --type=edit --by='Maintenance script' --format=count"
+    When I run "mw recent-changes list --type=edit --by='Maintenance script' --format=count"
     Then STDOUT should be:
       """
       51

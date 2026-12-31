@@ -417,13 +417,13 @@ Feature: List and move categories, and the categories of a page
       """
       Error: --limit must be a positive number.
       """
-    When I try "mw backlinks Apple --limit=1.5"
+    When I try "mw page backlinks Apple --limit=1.5"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: --limit must be a positive number.
       """
-    When I try "mw transclusions Apple --limit="
+    When I try "mw page transclusions Apple --limit="
     Then the return code should be 1
     And STDERR should contain:
       """
