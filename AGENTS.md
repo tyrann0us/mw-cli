@@ -92,7 +92,13 @@ Commands look and behave alike, so a new command follows the existing ones:
 - Lists go through `Formatter::items()` with `--format`, `--fields`, `--field` and `--limit`; one record goes through `Formatter::item()`.
 - MediaWiki's own error messages go through `Command::statusText()`, so they come out in English.
 - Check everything before the first write. MediaWiki commits even when a command ends with `Runner::error()`, so a command that stops halfway must not leave anything half done.
-- Optional writes ask for confirmation with `Runner::confirm()` unless `--yes` is given. Secrets such as passwords are read from stdin, never from argv.
+- Ask for confirmation with `Runner::confirm()`, unless `--yes` is given, if the action can't be undone, or if it changes pages the user didn't name. Files the user names, such as those of an import, name their pages. The question comes after all checks, right before the first write. Don't ask:
+  - for a talk page that moves with its page.
+  - for ended sessions: the users log in again.
+  - for replaced or removed extensions, skins and packages: they can be installed again, though local changes to their files are lost.
+  - in `user update`, `config set`, `db query`, `api`, `maint`, `eval` and `shell`: the user passes the change itself.
+  - in `job run`: it runs what the wiki has queued.
+- Secrets such as passwords are read from stdin, never from argv.
 
 ## Workflow
 

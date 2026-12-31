@@ -477,7 +477,15 @@ Feature: Manage user accounts
       """
       Error: User 'Alice' runs the rename (--user), so it can't be renamed.
       """
-    When I run "mw --user=Admin user rename alice alicia --reason='Asked for it'"
+    When I run "echo n | mw user rename Alice Alicia"
+    Then STDERR should contain:
+      """
+      Rename user 'Alice' to 'Alicia' and move up to 5 pages? [y/n]
+      """
+    And STDOUT should be:
+      """
+      """
+    When I run "mw --user=Admin user rename alice alicia --reason='Asked for it' --yes"
     Then STDOUT should be:
       """
       Success: Renamed user 'Alice' to 'Alicia'.
@@ -527,6 +535,12 @@ Feature: Manage user accounts
       """
       title,user,comment
       User:Alice,Admin,"Asked for it"
+      """
+    # Nothing to ask without pages.
+    When I run "mw user create Carol && mw user rename Carol Caroline"
+    Then STDOUT should contain:
+      """
+      Success: Renamed user 'Carol' to 'Caroline'.
       """
     When I try "mw user rename Alice Bob"
     Then the return code should be 1
@@ -591,7 +605,15 @@ Feature: Manage user accounts
       $repo->createKey( $repo->findByUser( $user ), $module, MediaWiki\Extension\OATHAuth\Key\TOTPKey::newFromRandom()->jsonSerialize(), 'test' );
       """
     When I run "MW_CLI_TEST_OATHAUTH=1 mw maint eval < /tmp/enable-2fa.php"
-    And I run "MW_CLI_TEST_OATHAUTH=1 mw --user=Admin user 2fa disable Alice --reason='Lost device'"
+    And I run "echo n | MW_CLI_TEST_OATHAUTH=1 mw user 2fa disable Alice"
+    Then STDERR should contain:
+      """
+      Disable two-factor authentication for user 'Alice'? [y/n]
+      """
+    And STDOUT should be:
+      """
+      """
+    When I run "MW_CLI_TEST_OATHAUTH=1 mw --user=Admin user 2fa disable Alice --reason='Lost device' --yes"
     Then STDOUT should be:
       """
       Success: Disabled two-factor authentication for 'Alice'.
@@ -760,18 +782,31 @@ Feature: Manage user accounts
       """
       Error: User 'Alice' has no bot password 'Nope'.
       """
-    When I run "mw user bot-password delete Alice Importer Importer"
+    When I run "echo n | mw user bot-password delete Alice Importer"
+    Then STDERR should contain:
+      """
+      Delete bot password 'Importer' of user 'Alice'? [y/n]
+      """
+    When I run "echo n | mw user bot-password delete Alice --all"
+    Then STDERR should contain:
+      """
+      Delete bot passwords 'Importer', 'Read_er' of user 'Alice'? [y/n]
+      """
+    And STDOUT should be:
+      """
+      """
+    When I run "mw user bot-password delete Alice Importer Importer --yes"
     Then STDOUT should be:
       """
       Success: Deleted bot password 'Importer' of user 'Alice'.
       """
-    When I run "mw user bot-password delete Alice 'Read er'"
+    When I run "mw user bot-password delete Alice 'Read er' --yes"
     Then STDOUT should be:
       """
       Success: Deleted bot password 'Read_er' of user 'Alice'.
       """
     Given I run "mw user bot-password create Alice Reader"
-    When I run "mw user bot-password delete Alice --all"
+    When I run "mw user bot-password delete Alice --all --yes"
     Then STDOUT should be:
       """
       Success: Deleted bot password 'Reader' of user 'Alice'.
