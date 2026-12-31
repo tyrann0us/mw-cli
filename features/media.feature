@@ -478,7 +478,7 @@ Feature: Manage the wiki's files
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Could not create directory
+      Error: Can't delete page 'File:Dot.png': Could not create directory
       """
     When I run "mw page get File:Dot.png && mw media list --field=name"
     Then STDOUT should contain:

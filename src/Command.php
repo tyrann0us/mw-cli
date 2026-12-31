@@ -110,7 +110,7 @@ abstract class Command
             return User::newSystemUser(User::MAINTENANCE_SCRIPT_USER, ['steal' => true])
                 ?? Runner::error("Can't create the '" . User::MAINTENANCE_SCRIPT_USER . "' user.");
         }
-        return $this->registeredUser($name) ?? Runner::error("Invalid user '$name'.");
+        return $this->registeredUser($name) ?? Runner::error("User '$name' doesn't exist.");
     }
 
     /**
@@ -179,17 +179,20 @@ abstract class Command
     }
 
     /**
-     * Fails with MediaWiki's message if the status isn't OK.
+     * Fails with MediaWiki's message if the status isn't OK, after $problem, which says what
+     * failed. A command that changes several pages needs it: MediaWiki's message, such as "Edit
+     * conflict.", rarely names the page where the command stopped.
      *
      * A template, not StatusValue<mixed>: StatusValue only became generic after 1.43.
      *
      * @template T of StatusValue
      * @param T $status
      */
-    protected function checkStatus(StatusValue $status): void
+    protected function checkStatus(StatusValue $status, ?string $problem = null): void
     {
         if (!$status->isOK()) {
-            Runner::error($this->statusText($status));
+            $text = $this->statusText($status);
+            Runner::error($problem === null ? $text : "$problem: $text");
         }
     }
 
@@ -329,7 +332,10 @@ abstract class Command
     ): void {
 
         foreach ($moves as $index => [$move, $from, $to]) {
-            $this->checkStatus($move->move($performer, $reason, $redirect));
+            $this->checkStatus(
+                $move->move($performer, $reason, $redirect),
+                "Can't move page '{$from->getPrefixedText()}'"
+            );
             $index > 0 && Runner::progress(
                 "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
             );
@@ -372,15 +378,17 @@ abstract class Command
         ?int $baseRevision = null
     ): ?RevisionRecord {
 
+        $name = $this->services()->getTitleFormatter()->getPrefixedText($page);
+        $problem = "Can't save page '$name'";
         $updater = $this->pageUpdater($page, $performer);
         $baseRevision !== null && $updater->hasEditConflict($baseRevision)
-            && $this->checkStatus(StatusValue::newFatal('edit-conflict'));
+            && $this->checkStatus(StatusValue::newFatal('edit-conflict'), $problem);
         $updater->setContent(SlotRecord::MAIN, $content);
         $revision = $updater->saveRevision(
             CommentStoreComment::newUnsavedComment($summary),
             EDIT_AUTOSUMMARY | $flags
         );
-        $this->checkStatus($updater->getStatus());
+        $this->checkStatus($updater->getStatus(), $problem);
         return $revision;
     }
 

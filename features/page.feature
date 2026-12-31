@@ -183,18 +183,18 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid user 'Nobody'.
+      Error: User 'Nobody' doesn't exist.
       """
     When I try "echo x | mw --user=999 page update Foo"
     Then STDERR should contain:
       """
-      Error: Invalid user '999'.
+      Error: User '999' doesn't exist.
       """
     When I try "mw --user=Nobody page list --limit=1"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid user 'Nobody'.
+      Error: User 'Nobody' doesn't exist.
       """
 
   Scenario: List pages by namespace and prefix
@@ -591,17 +591,22 @@ Feature: Read, edit and manage pages
     When I run "mw page protect Main_Page --edit=sysop --reason=Busy"
     Then STDOUT should be:
       """
-      Success: Protected page 'Main Page': edit=sysop, move=all.
+      Success: Changed the protection of page 'Main Page': edit=sysop, move=all.
+      """
+    When I run "mw page protect Main_Page --edit=sysop 2>&1"
+    Then STDOUT should be:
+      """
+      Warning: No change: the protection of page 'Main Page' stays as it is.
       """
     When I run "mw page protect Main_Page --move=autoconfirmed --expiry='1 week'"
-    Then STDOUT should be:
+    Then STDOUT should be like:
       """
-      Success: Protected page 'Main Page': edit=sysop, move=autoconfirmed.
+      Success: Changed the protection of page 'Main Page': edit=sysop, move=autoconfirmed until {timestamp}.
       """
     When I run "mw page protect Main_Page --edit=all"
-    Then STDOUT should be:
+    Then STDOUT should be like:
       """
-      Success: Protected page 'Main Page': edit=all, move=autoconfirmed.
+      Success: Changed the protection of page 'Main Page': edit=all, move=autoconfirmed until {timestamp}.
       """
     When I run "mw maint sql --query='SELECT pr_type, pr_level, pr_expiry IS NULL AS forever FROM page_restrictions'"
     Then STDOUT should contain:
@@ -840,7 +845,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 0
     And STDERR should contain:
       """
-      Restore 'Foo'? [y/n]
+      Restore page 'Foo'? [y/n]
       """
     When I try "mw page get Foo"
     Then the return code should be 1
@@ -862,6 +867,18 @@ Feature: Read, edit and manage pages
       """
       action,title,comment
       restore,Foo,Oops
+      """
+    # MediaWiki doesn't restore a page whose current revision would have hidden text.
+    Given a file "/tmp/hidden.sql" with:
+      """
+      UPDATE archive SET ar_deleted = 1 WHERE ar_title = 'Baz';
+      """
+    When I run "mw maint sql /tmp/hidden.sql"
+    And I try "mw page undelete Baz --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't restore page 'Baz': 
       """
     When I try "mw page undelete Foo Bar --yes"
     Then STDERR should contain:

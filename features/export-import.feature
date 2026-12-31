@@ -284,9 +284,17 @@ Feature: Export and import MediaWiki XML dumps
     And I run "mw import --format=wikitext /tmp/wikitext/pages/Alpha.wiki /tmp/wikitext/pages/Alpha%2FSub.wiki /tmp/wikitext/pages/100%25_sure.wiki /tmp/wikitext/pages/%2ENET.wiki /tmp/wikitext/pages/Beta.wiki --summary='Sync'"
     Then STDOUT should be like:
       """
-      Success: Updated page 'Alpha' (revision {id}).
-      Success: Created page 'Beta' (revision {id}).
+      Updated page 'Alpha' (revision {id}).
+      Created page 'Beta' (revision {id}).
       Success: Imported 2 of 5 pages.
+      """
+    # The error names the page at which the import stopped.
+    When I run "echo Stopped > /tmp/wikitext/pages/Gamma.wiki"
+    And I try "MW_CLI_TEST_REFUSE_EDIT=Gamma mw import --format=wikitext /tmp/wikitext/pages/Gamma.wiki"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't save page 'Gamma': 
       """
     When I run "mw page get Alpha"
     Then STDOUT should be:
@@ -391,7 +399,7 @@ Feature: Export and import MediaWiki XML dumps
     And I run "mw import --format=wikitext /tmp/wikitext/crlf/Lines.wiki"
     Then STDOUT should be:
       """
-      Success: Imported 0 of 1 page.
+      Success: Imported 0 of 1 pages.
       """
     # A content model that is no longer installed.
     When I run "echo 'a {}' | mw page create MediaWiki:Gone.css"

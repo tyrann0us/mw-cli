@@ -193,7 +193,7 @@ Feature: Search and replace text in many pages
     When I try "mw --user=Nobody search-replace a x"
     Then STDERR should contain:
       """
-      Error: Invalid user 'Nobody'.
+      Error: User 'Nobody' doesn't exist.
       """
     When I try "mw search-replace '(*LIMIT_MATCH=1000)(a+)+b' x --regex --yes"
     Then STDERR should contain:

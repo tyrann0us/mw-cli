@@ -134,7 +134,7 @@ class Translate extends Command
         $changes = $this->changes($group, $language, $messages);
         $dryRun = !empty($assocArgs['dry-run']);
         foreach ($dryRun ? $changes : [] as [$title]) {
-            Runner::line("Would update '{$title->getPrefixedText()}'.");
+            Runner::line("Would update page '{$title->getPrefixedText()}'.");
         }
         $count = self::plural(count($changes), 'translation');
         if ($dryRun || !$changes) {
@@ -146,12 +146,13 @@ class Translate extends Command
         $summary = CommentStoreComment::newUnsavedComment(
             (string) ($assocArgs['summary'] ?? '') ?: 'Imported translation from a Gettext file.'
         );
-        $failed = 0;
+        $results = ['saved' => 0, 'skipped' => 0, 'unchanged' => 0];
         foreach ($changes as [$title, $text, $revisionId]) {
-            $failed += $this->save($title, $text, $revisionId, $performer, $summary) ? 0 : 1;
+            $results[$this->save($title, $text, $revisionId, $performer, $summary)]++;
         }
-        $saved = self::plural(count($changes) - $failed, 'translation');
-        $failed === 0 || Runner::error("Imported $saved, failed to save $failed.");
+        $saved = self::plural($results['saved'], 'translation');
+        $skipped = self::plural($results['skipped'], 'page');
+        $results['skipped'] === 0 || Runner::error("Imported $saved, skipped $skipped.");
         Runner::success("Imported $saved into message group '$groupId' in '$language'.");
     }
 
@@ -296,13 +297,18 @@ class Translate extends Command
         return $changes;
     }
 
+    /**
+     * Saves one change from changes().
+     *
+     * @return 'saved'|'skipped'|'unchanged'
+     */
     private function save(
         Title $title,
         string $text,
         int $revisionId,
         User $performer,
         CommentStoreComment $summary
-    ): bool {
+    ): string {
 
         $updater = $this->pageUpdater($title, $performer);
         $content = $this->services()->getContentHandlerFactory()
@@ -315,12 +321,15 @@ class Translate extends Command
         $status = $conflict ? StatusValue::newFatal('edit-conflict') : $updater->getStatus();
         $name = $title->getPrefixedText();
         if (!$status->isOK()) {
-            Runner::warning("Can't save '$name': " . $this->statusText($status));
-            return false;
+            Runner::warning("Skipped page '$name': " . $this->statusText($status));
+            return 'skipped';
         }
-        // A pre-save transform can make the text the same as before.
-        $id = $revision?->getId();
-        Runner::progress($id === null ? "No change: '$name'." : "Updated '$name' (revision $id).");
-        return true;
+        if ($revision === null) {
+            // Pre-save transform, e.g. trimming trailing spaces, can undo the change.
+            Runner::warning("No change: page '$name' would be saved with the same text.");
+            return 'unchanged';
+        }
+        Runner::progress("Updated page '$name' (revision {$revision->getId()}).");
+        return 'saved';
     }
 }
