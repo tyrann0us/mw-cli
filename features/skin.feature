@@ -2,9 +2,9 @@ Feature: List skins
 
   Scenario: Loaded skins are active, and the one with $wgDefaultSkin is the default
     # A skin of our own for the inactive case. The test wiki has Vector, also on MediaWiki master.
-    Given a file "/var/www/html/skins/TestSkin/skin.json" with:
+    Given a file "/var/www/html/skins/MwCliTestSkin/skin.json" with:
       """
-      {"name": "TestSkin", "version": "2.0", "ValidSkinNames": {"testskin": {}}, "manifest_version": 2}
+      {"name": "MwCliTestSkin", "version": "2.0", "ValidSkinNames": {"testskin": {}}, "manifest_version": 2}
       """
     When I run "mw skin list --format=csv --fields=name,status,version,default,skins"
     Then STDOUT should contain:
@@ -13,7 +13,7 @@ Feature: List skins
       """
     And STDOUT should contain:
       """
-      TestSkin,inactive,2.0,false,testskin
+      MwCliTestSkin,inactive,2.0,false,testskin
       """
     When I run "mw skin list --format=csv --fields=name,status,default"
     Then STDOUT should contain:
@@ -38,7 +38,7 @@ Feature: List skins
     When I run "mw skin list --status=inactive --field=name"
     Then STDOUT should contain:
       """
-      TestSkin
+      MwCliTestSkin
       """
     And STDOUT should not contain:
       """
@@ -56,4 +56,3 @@ Feature: List skins
       """
       Error: Invalid status 'default'. Use one of: active, inactive.
       """
-    When I run "rm -r /var/www/html/skins/TestSkin"
