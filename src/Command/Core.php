@@ -15,6 +15,7 @@ use MwCli\ExitException;
 use MwCli\Formatter;
 use MwCli\MwMaintenance;
 use MwCli\Package;
+use MwCli\ReadOnlyFile;
 use MwCli\Release;
 use MwCli\Runner;
 use Throwable;
@@ -783,9 +784,10 @@ class Core extends Command
         $backup = $this->backupDir() . '/mediawiki-' . MW_VERSION . '-' . date('YmdHis');
         // Known before anything changes, so a rollback after any step removes only these.
         $added = array_filter($new, static fn (string $path): bool => !is_file("$wiki/$path"));
-        $site = new Site($this->cli);
-        $reason = ['reason' => "MediaWiki is being updated to $target.", 'force' => true];
-        $site->readOnlyActivate([], $reason);
+        $readOnly = new ReadOnlyFile($this->services()->getMainConfig());
+        $reason = "MediaWiki is being updated to $target.";
+        Runner::progress('Making the wiki read-only...');
+        $readOnly->activate($reason, true);
         $previous = self::ignoreSignals();
         $saved = [];
         try {
@@ -800,7 +802,8 @@ class Core extends Command
             foreach ($removed as $path) {
                 is_file("$wiki/$path") && unlink("$wiki/$path");
             }
-            $site->readOnlyDeactivate([], []);
+            Runner::progress('Making the wiki editable again...');
+            $readOnly->deactivate();
             // vendor/ comes with the release, which doesn't always match its composer.json
             // (1.47.1 requires guzzle 7.17.0 and ships 7.18.0), so update.php's check of it
             // would fail.
@@ -808,7 +811,7 @@ class Core extends Command
         } catch (Throwable $exception) {
             $exception->getMessage() === '' || Runner::warning($exception->getMessage());
             $failed = self::restore($wiki, "$backup/files", $added, $saved);
-            self::rollbackError($site, $reason, $target, $backup, $failed === []);
+            self::rollbackError($readOnly, $reason, $target, $backup, $failed === []);
         } finally {
             self::restoreSignals($previous);
         }
@@ -860,12 +863,10 @@ class Core extends Command
 
     /**
      * Makes the wiki read-only again after a failed update and ends with where things stand.
-     *
-     * @param array<string,string|bool> $reason
      */
     private static function rollbackError(
-        Site $site,
-        array $reason,
+        ReadOnlyFile $readOnly,
+        string $reason,
         string $target,
         string $backup,
         bool $restored
@@ -873,16 +874,16 @@ class Core extends Command
 
         // Its error mustn't hide where the backup is.
         try {
-            $site->readOnlyActivate([], $reason);
-            $readOnly = ', and the wiki is read-only.';
+            $readOnly->activate($reason, true);
+            $state = ', and the wiki is read-only.';
         } catch (ExitException $exception) {
             Runner::warning($exception->getMessage());
-            $readOnly = ", but the wiki isn't read-only.";
+            $state = ", but the wiki isn't read-only.";
         }
         Runner::error(
             "Can't update MediaWiki to $target. "
             . ($restored ? 'Its files are back at ' : 'Not all of its files are back at ')
-            . MW_VERSION . "$readOnly The backup is in '$backup'."
+            . MW_VERSION . "$state The backup is in '$backup'."
         );
     }
 

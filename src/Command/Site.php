@@ -12,6 +12,7 @@ use MediaWiki\SiteStats\SiteStatsInit;
 use MwCli\Command;
 use MwCli\Formatter;
 use MwCli\MwMaintenance;
+use MwCli\ReadOnlyFile;
 use MwCli\Runner;
 use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
@@ -449,28 +450,12 @@ class Site extends Command
      */
     public function readOnlyActivate(array $args, array $assocArgs): void
     {
-        $this->failIfReadOnlyInSettings();
-        $file = $this->readOnlyFile();
         $default = 'The wiki is in read-only mode for maintenance.';
         $reason = trim((string) ($assocArgs['reason'] ?? $default));
         // MediaWiki ignores an empty file.
         $reason !== '' || Runner::error('--reason needs a value.');
-        if (self::fileReadOnly($file) && empty($assocArgs['force'])) {
-            Runner::error('The wiki is read-only already. Use --force to replace the reason.');
-        }
-        // A new file with a random name, opened with x (fails on any existing file or symlink)
-        // and written through the handle, so nothing the web server user plants in the upload
-        // directory is followed. The umask makes it readable for the web server; the rename means
-        // a request never sees a half-written file. One line each, as the tests run as root.
-        $temp = dirname($file) . '/mw-cli-' . bin2hex(random_bytes(8));
-        $umask = umask(0022);
-        $handle = @fopen($temp, 'x');
-        umask($umask);
-        $written = $handle !== false && fwrite($handle, $reason) === strlen($reason);
-        $closed = $handle !== false && fclose($handle);
-        $moved = $written && $closed && rename($temp, $file);
-        $moved || $handle === false || @unlink($temp);
-        $moved || Runner::error("Can't write '$file'.");
+        $file = new ReadOnlyFile($this->services()->getMainConfig());
+        $file->activate($reason, !empty($assocArgs['force']));
         Runner::success('Activated read-only mode.');
     }
 
@@ -488,11 +473,7 @@ class Site extends Command
      */
     public function readOnlyDeactivate(array $args, array $assocArgs): void
     {
-        $this->failIfReadOnlyInSettings();
-        $file = $this->readOnlyFile();
-        $message = 'The wiki isn\'t read-only through $wgReadOnlyFile.';
-        self::fileReadOnly($file) || Runner::error($message);
-        @unlink($file) || Runner::error("Can't delete '$file'.");
+        (new ReadOnlyFile($this->services()->getMainConfig()))->deactivate();
         Runner::success('Deactivated read-only mode.');
     }
 
@@ -536,35 +517,5 @@ class Site extends Command
     {
         $reason = $this->services()->getReadOnlyMode()->getReason();
         return $reason === false ? null : (string) $reason;
-    }
-
-    /**
-     * Whether $wgReadOnlyFile makes the wiki read-only: it exists and isn't empty, as MediaWiki
-     * checks it, so it counts even if this user can't read it. Only called once $wgReadOnly is
-     * known to be unset.
-     */
-    private static function fileReadOnly(string $file): bool
-    {
-        return is_file($file) && filesize($file) > 0;
-    }
-
-    /**
-     * Fails if LocalSettings.php sets $wgReadOnly: any value, even false, wins over the file, and
-     * mw can't change it.
-     */
-    private function failIfReadOnlyInSettings(): void
-    {
-        $setting = $this->services()->getMainConfig()->get(MainConfigNames::ReadOnly);
-        $message = '$wgReadOnly in LocalSettings.php decides whether the wiki is read-only.';
-        $setting === null || Runner::error($message);
-    }
-
-    /**
-     * MediaWiki fills in "$wgUploadDirectory/lock_yBgMBwiR" if LocalSettings.php leaves it out.
-     * Taken as it is, like MediaWiki's own check in this process, so status and edits agree.
-     */
-    private function readOnlyFile(): string
-    {
-        return (string) $this->services()->getMainConfig()->get(MainConfigNames::ReadOnlyFile);
     }
 }

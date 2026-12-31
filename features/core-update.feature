@@ -67,6 +67,14 @@ Feature: Update MediaWiki
       """
       Success: Updated MediaWiki from
       """
+    And STDOUT should contain:
+      """
+      Making the wiki read-only...
+      """
+    And STDOUT should not contain:
+      """
+      read-only mode.
+      """
     And I run "test ! -e /root/.mw/cache/mediawiki-1.40.0.tar.gz && test ! -e /root/.mw/cache/mediawiki-1.40.0.tar.gz.sig && test -e /root/.mw/cache/mediawiki-1.41.0.tar.gz"
     And I run "test ! -e /root/.mw/backups/*/mediawiki-1.42.0-20200101000000 && test -e /root/.mw/backups/*/mediawiki-1.41.0-20210101000000 && test -e /root/.mw/backups/other/mediawiki-1.39.0-20190101000000"
     And I run "! ls -d /root/.mw/cache/*/ 2>/dev/null"
@@ -89,6 +97,10 @@ Feature: Update MediaWiki
     And STDERR should contain:
       """
       , and the wiki is read-only. The backup is in
+      """
+    And STDOUT should not contain:
+      """
+      Success:
       """
     And I run "! grep -q updated /tmp/mw-cli-wiki/index.php && grep -q UpdateMediaWiki /tmp/mw-cli-wiki/maintenance/update.php"
     And I run "test ! -e /tmp/mw-cli-wiki/includes/MwCliNew.php && test -e /tmp/mw-cli-wiki/includes/MwCliGone.php"
