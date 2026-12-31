@@ -88,7 +88,10 @@ Planned and finished work is tracked in the GitHub project https://github.com/us
 Commands look and behave alike, so a new command follows the existing ones:
 
 - Help comes from the method docblock in the existing layout (`## OPTIONS`, `## EXAMPLES`). Subcommands are sorted by name.
-- Success messages name the object and say what happened: `Created page 'X' (revision N).`, `Deleted user 'X'.`, `Added user 'X' to group 'sysop'.` Warnings and errors are full sentences that end with a period, and quote names in single quotes.
+- Success messages name the object and say what happened: `Created page 'X' (revision N).`, `Deleted user 'X'.`, `Added user 'X' to group 'sysop'.` Warnings and errors are full sentences that end with a period.
+- Names of objects are in single quotes. Commands are in backticks, e.g. `` run `mw core update-db` ``, also those of other tools, such as `` `composer install` ``.
+- An error at which a run over several pages stops names the page: `Can't save page 'X': <reason>`.
+- A run over several objects prints a progress line for each and one success message with the count, always in the plural after "of": `Imported 1 of 1 files.` Commands that take several pages or users by name, such as `page delete`, print a success message for each instead.
 - Lists go through `Formatter::items()` with `--format`, `--fields`, `--field` and `--limit`; one record goes through `Formatter::item()`.
 - MediaWiki's own error messages go through `Command::statusText()`, so they come out in English.
 - Check everything before the first write. MediaWiki commits even when a command ends with `Runner::error()`, so a command that stops halfway must not leave anything half done.
