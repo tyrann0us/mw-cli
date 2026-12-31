@@ -99,6 +99,14 @@ $ mw maint rebuildrecentchanges
 
 Edits are saved as the user given with `--user`, or as MediaWiki's "Maintenance script" user, so they show up in page history and recent changes like any other edit. If that user has the `bot` right, they are marked as bot edits. `--quiet` hides success messages and warnings, except the warning that the signature of a MediaWiki release isn't checked.
 
+### Wiki farms
+
+MW-CLI doesn't support wiki farms, where several wikis share one code base. A command works on the wiki that `LocalSettings.php` picks on the command line when no wiki is named, usually the farm's default. `mw site info` shows which one that is. `--wiki` fails with an error, but `mw maint` passes it to MediaWiki's own scripts after `--`:
+
+```console
+$ mw maint showJobs -- --wiki=wiki2
+```
+
 ## Aliases and remote wikis
 
 MW-CLI reads `~/.mw/config.ini` and the nearest `mw.ini` in the current directory or above. A section whose name starts with `@` is an alias:

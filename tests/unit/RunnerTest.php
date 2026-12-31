@@ -361,6 +361,15 @@ class RunnerTest extends TestCase
         }
     }
 
+    public function testWikiFlagIsReserved(): void
+    {
+        $cli = new Runner(['maint', 'showJobs', '--', '--wiki=x'], $this->dir, null);
+        $this->assertSame(['showJobs', '--wiki=x'], $cli->rawArgs());
+        $this->expectException(ExitException::class);
+        $this->expectExceptionMessage("--wiki isn't supported.");
+        new Runner(['maint', 'showJobs', '--wiki=x'], $this->dir, null);
+    }
+
     public function testAliasMayFollowGlobalFlags(): void
     {
         file_put_contents("$this->dir/project/mw.ini", "[@prod]\nssh = wiki.example.org\n");

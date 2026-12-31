@@ -51,6 +51,14 @@ $ mw @prod search-replace '[[Old page]]' '[[New page]]' --dry-run
 
 `mw help` lists all commands, and `mw help <command>` shows the options and examples of one. The [command reference](commands.html) has the same text for every command.
 
+### Wiki farms
+
+MW-CLI doesn't support wiki farms, where several wikis share one code base. A command works on the wiki that `LocalSettings.php` picks on the command line when no wiki is named, usually the farm's default. `mw site info` shows which one that is. `--wiki` fails with an error, but `mw maint` passes it to MediaWiki's own scripts after `--`:
+
+```console
+$ mw maint showJobs -- --wiki=wiki2
+```
+
 ## Aliases and remote wikis
 
 MW-CLI reads `~/.mw/config.ini` and the nearest `mw.ini` in the current directory or above. A section whose name starts with `@` is an alias:

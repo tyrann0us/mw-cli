@@ -68,6 +68,11 @@ class Runner
         }
         $this->tokens = $argv;
         [$this->args, $assoc] = self::parseArgv($argv);
+        // Reserved for choosing a wiki of a farm, so that no command or package takes the name.
+        // MediaWiki's own scripts have the option, and get it after --.
+        isset($assoc['wiki']) && self::error(
+            "--wiki isn't supported. Put it after -- to pass it to a maintenance script."
+        );
 
         $flags = array_intersect_key($assoc, array_flip(self::GLOBAL_FLAGS));
         $this->assoc = array_diff_key($assoc, $flags);
