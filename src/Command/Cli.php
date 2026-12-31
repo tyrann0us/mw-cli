@@ -43,6 +43,7 @@ class Cli extends Command
      */
     public function version(array $args, array $assocArgs): void
     {
+        // `mw cli update` of the installed version looks for this line in the new version's output.
         Runner::line('MW-CLI ' . Runner::VERSION);
     }
 
@@ -148,7 +149,8 @@ class Cli extends Command
     /**
      * Updates the MW-CLI phar archive to the latest release.
      *
-     * Updates to the newest release when no version flag is given.
+     * Updates to the newest release when no version flag is given. If the new version doesn't run
+     * with the current PHP, the installed one stays.
      *
      * ## OPTIONS
      *

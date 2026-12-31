@@ -39,7 +39,7 @@ openssl dgst -sha384 -verify release.pem -signature mw.phar.sig mw.phar && insta
 mw cli version
 ```
 
-Run `mw cli update` to install the latest stable release. MW-CLI asks for confirmation and checks the release's signature against the public key in the installed Phar before replacing it. Only the private key that stays with the project can make a valid signature, so a broken or replaced download fails the check. Use `--yes` to skip the prompt.
+Run `mw cli update` to install the latest stable release. MW-CLI asks for confirmation and checks the release's signature against the public key in the installed Phar before replacing it. Only the private key that stays with the project can make a valid signature, so a broken or replaced download fails the check. MW-CLI also runs the new version once and keeps the installed one if that fails, for example because the release needs a newer PHP. Use `--yes` to skip the prompt.
 
 To limit the update, choose one of these options.
 
