@@ -574,6 +574,10 @@ class User extends Command
             Runner::error("User '$old' is $kind and can't be renamed.");
         }
         $new = $this->newName($user, $args[1]);
+        if ($new === $old) {
+            Runner::warning("User '$old' already has that name.");
+            return;
+        }
         // A local rename would detach the account from its global account.
         $central = $this->services()->getCentralIdLookupFactory()->getNonLocalLookup();
         $attached = $central?->isAttached($user);
@@ -606,7 +610,8 @@ class User extends Command
     }
 
     /**
-     * The new name for a rename, as MediaWiki stores it, or fails if it's invalid or taken.
+     * The new name for a rename, as MediaWiki stores it, or fails if it's invalid or another
+     * user has it.
      */
     private function newName(WikiUser $user, string $input): string
     {
@@ -618,10 +623,8 @@ class User extends Command
         }
         $taken = $this->services()->getUserIdentityLookup()
             ->getUserIdentityByName($new, IDBAccessObject::READ_LATEST);
-        if ($taken) {
-            Runner::error($taken->getId() === $user->getId()
-                ? "User '{$user->getName()}' already has that name."
-                : "User '$new' already exists.");
+        if ($taken && $taken->getId() !== $user->getId()) {
+            Runner::error("User '$new' already exists.");
         }
         return $new;
     }
@@ -810,7 +813,7 @@ class User extends Command
         $given = array_map(static fn (string $name): string => strtr(trim($name), ' ', '_'), $args);
         $names = $all ? array_keys($this->botPasswords($central, true)) : array_unique($given);
         $userName = $user->getName();
-        $all && !$names && Runner::warning("User '$userName' has no bot passwords.");
+        $all && !$names && Runner::success("User '$userName' has no bot passwords.");
         $botPasswords = [];
         // All checked before the first is deleted.
         foreach ($names as $name) {
@@ -941,9 +944,10 @@ class User extends Command
         $repo = OATHAuthServices::getInstance($this->services())->getUserRepository();
         $oathUser = $repo->findByUser($user);
         if (!$oathUser->isTwoFactorAuthEnabled()) {
-            Runner::error(
+            Runner::warning(
                 "User '{$user->getName()}' doesn't have two-factor authentication enabled."
             );
+            return;
         }
         $performer = $this->performer();
         // OATHAuth logs the client of the change, an IP address on the web. A command has none, so

@@ -92,10 +92,12 @@ class Block extends Command
         // For an IP address, this also finds the block of a range that covers it.
         $block = $this->services()->getDatabaseBlockStore()->newFromTarget($target, $target, true);
         $auto = $block?->getType() === DatabaseBlock::TYPE_AUTO;
-        // Only its ID removes an autoblock.
-        if (!$block || $block->isExpired() || ($auto && $target[0] !== '#')) {
-            Runner::error("'$target' isn't blocked.");
+        if (!$block || $block->isExpired()) {
+            Runner::warning("'$target' isn't blocked.");
+            return;
         }
+        // Only its ID removes an autoblock. An error, as the address stays blocked.
+        $auto && $target[0] !== '#' && Runner::error("'$target' isn't blocked.");
         $address = IPUtils::isValid($target) || IPUtils::isValidRange($target);
         if (!$auto && $address && $block->getTargetName() !== IPUtils::sanitizeRange($target)) {
             $range = $block->getTargetName();
