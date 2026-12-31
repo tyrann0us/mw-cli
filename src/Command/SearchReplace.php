@@ -32,8 +32,9 @@ class SearchReplace extends Command
      * Without --category or --namespace, it searches the content namespaces
      * ($wgContentNamespaces, usually only the main namespace). With both, it searches the
      * category's members in that namespace. Every page is read and checked before the first
-     * save. A page whose text can't be read, that was edited in the meantime, or that fails to
-     * save, is skipped with a warning, and the command exits with 1 at the end.
+     * save. A page whose text can't be read or isn't valid UTF-8, that was edited in the
+     * meantime, or that fails to save, is skipped with a warning, and the command exits with 1
+     * at the end.
      *
      * ## OPTIONS
      *
@@ -47,7 +48,8 @@ class SearchReplace extends Command
      * : Read <old> as a PCRE pattern without delimiters, e.g. 'colou?r'.
      *
      * [--regex-flags=<flags>]
-     * : PCRE modifiers for the pattern, e.g. i to ignore case.
+     * : PCRE modifiers for the pattern, e.g. i to ignore case. u is always on, so that
+     * characters such as ä count as one.
      *
      * [--category=<category>]
      * : Only pages in this category, e.g. Fruit or Category:Fruit. The prefix can be in the
@@ -81,6 +83,8 @@ class SearchReplace extends Command
      */
     public function __invoke(array $args, array $assocArgs): void
     {
+        mb_check_encoding($args, 'UTF-8')
+            || Runner::error('The search text and the replacement must be valid UTF-8.');
         [$old, $new] = $args;
         $regex = self::regex($old, $assocArgs);
         $pages = $this->pages($assocArgs);
@@ -128,7 +132,8 @@ class SearchReplace extends Command
 
     /**
      * The regular expression for the search text, or null without --regex. Fails with the
-     * compiler's message if the pattern doesn't compile.
+     * compiler's message if the pattern doesn't compile. Always with the u modifier, as a pattern
+     * that matches single bytes could cut a character in half.
      *
      * @param array<string,string|bool> $assocArgs
      */
@@ -139,7 +144,8 @@ class SearchReplace extends Command
             isset($assocArgs['regex-flags']) && Runner::error('--regex-flags needs --regex.');
             return null;
         }
-        $regex = self::DELIMITER . $old . self::DELIMITER . ($assocArgs['regex-flags'] ?? '');
+        $regex = self::DELIMITER . $old . self::DELIMITER . 'u'
+            . ($assocArgs['regex-flags'] ?? '');
         set_error_handler(static function (int $errno, string $message) use ($old): never {
             $message = str_replace('preg_match(): ', '', $message);
             // Only a \ at the end, which escapes the delimiter, can hide it.
@@ -182,12 +188,18 @@ class SearchReplace extends Command
             $name = $wikiPage->getTitle()->getPrefixedText();
             $revision = $wikiPage->getRevisionRecord();
             $content = $revision ? $this->content($revision) : null;
-            // A page deleted since the query isn't in scope any more.
-            if ($content === null && $wikiPage->exists()) {
-                Runner::warning("Skipped page '$name': its text can't be read.");
-                $skipped++;
-            }
             $old = $content?->serialize() ?? '';
+            $problem = match (true) {
+                // A page deleted since the query isn't in scope any more.
+                $content === null && $wikiPage->exists() => "its text can't be read",
+                !mb_check_encoding($old, 'UTF-8') => "its text isn't valid UTF-8",
+                default => null,
+            };
+            if ($problem !== null) {
+                Runner::warning("Skipped page '$name': $problem.");
+                $skipped++;
+                continue;
+            }
             $new = $regex === null
                 ? str_replace($search, $replacement, $old, $count)
                 : preg_replace($regex, $replacement, $old, -1, $count)
@@ -196,16 +208,15 @@ class SearchReplace extends Command
                 continue;
             }
             $newContent = $content->getContentHandler()->unserializeContent($new);
-            if (!$newContent->isValid()) {
+            // Even with the u modifier, \C matches a single byte.
+            if (!mb_check_encoding($new, 'UTF-8') || !$newContent->isValid()) {
                 Runner::error(
                     "The replacement would make '$name' invalid {$content->getModel()} content."
                 );
             }
             $changes[] = [$page, $name, $wikiPage->getLatest(), $newContent, $count];
             $total += $count;
-            if ($dryRun) {
-                Runner::line(self::diff($name, $old, $name, $new));
-            }
+            $dryRun && Runner::line(self::diff($name, $old, $name, $new));
         }
         return [$changes, $total, $skipped];
     }

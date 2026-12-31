@@ -278,6 +278,48 @@ Feature: Search and replace text in many pages
       Error: Made 0 replacements, skipped 1 page.
       """
 
+  Scenario: Characters stay whole and the text stays UTF-8
+    When I run "echo 'ü a' | mw page create Foo && echo a | mw page create Broken"
+    And I run "mw search-replace '[äö]' x --regex --yes"
+    Then STDOUT should be:
+      """
+      Success: Made 0 replacements.
+      """
+    # PCRE's JIT compiler refuses \C.
+    When I try "php -d pcre.jit=0 $(which mw) search-replace '^\C' x --regex --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The replacement would make 'Foo' invalid wikitext content.
+      """
+    When I try "mw search-replace a $(printf '\374') --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The search text and the replacement must be valid UTF-8.
+      """
+    # Latin-1 text, as another program may have written it to the database.
+    Given a file "/tmp/break.sql" with:
+      """
+      INSERT INTO text (old_id, old_text, old_flags) VALUES (999999, X'61FC', 'utf-8');
+      UPDATE content SET content_address = 'tt:999999' WHERE content_id IN (SELECT slot_content_id FROM slots, page WHERE slot_revision_id = page_latest AND page_title = 'Broken');
+      """
+    When I run "mw maint sql /tmp/break.sql"
+    And I try "mw search-replace a b --regex --regex-flags=i --yes"
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      Updated page 'Foo'
+      """
+    And STDERR should contain:
+      """
+      Warning: Skipped page 'Broken': its text isn't valid UTF-8.
+      """
+    And STDERR should contain:
+      """
+      , skipped 1 page.
+      """
+
   Scenario: A change that the pre-save transform undoes saves nothing
     When I run "echo a | mw page create Foo"
     And I run "mw search-replace 'a$' 'a ' --regex --namespace=0 --yes"
