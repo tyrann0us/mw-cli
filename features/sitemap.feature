@@ -41,7 +41,7 @@ Feature: Generate sitemaps
       touch "/var/www/html/scenario/sitemap/sitemap-$id-NS_2-0.xml.gz" "/var/www/html/scenario/sitemap/sitemap-$id-de_-NS_2-0.xml"
       """
     And I run "sh /tmp/plant.sh"
-    When I run "MW_CLI_TEST_NOINDEX=2 mw --quiet sitemap generate --dir=/var/www/html/scenario/sitemap --url=/maps --compress"
+    When I run "MW_CLI_TEST_NOINDEX=2 mw --quiet sitemap generate --dir=/var/www/html/scenario/sitemap --url-path=/maps --compress"
     Then STDOUT should be:
       """
 
@@ -81,9 +81,9 @@ Feature: Generate sitemaps
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: --dir needs --url, the URL path of the directory.
+      Error: --dir needs --url-path, the URL path of the directory.
       """
-    When I try "mw sitemap generate --dir=/var/www/html/scenario/sitemap --url=maps"
+    When I try "mw sitemap generate --dir=/var/www/html/scenario/sitemap --url-path=maps"
     Then the return code should be 1
     And STDERR should contain:
       """
