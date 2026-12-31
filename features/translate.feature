@@ -240,6 +240,12 @@ Feature: Export and import translations of the Translate extension
       """
       Error: Can't read '/nonexistent.po'.
       """
+    When I try "printf '\374' | MW_CLI_TEST_TRANSLATE=1 mw translate import -"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The PO file from stdin isn't valid UTF-8.
+      """
     When I try "MW_CLI_TEST_TRANSLATE=1 script -qec 'mw translate import -' /dev/null"
     Then the return code should be 1
     And STDOUT should contain:

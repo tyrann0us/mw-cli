@@ -141,6 +141,12 @@ Feature: Read, change and list interface messages
       """
       Error: Message 'no-such-message' doesn't exist.
       """
+    When I try "printf '\374' | mw message update sitenotice"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The text from stdin isn't valid UTF-8.
+      """
     When I try "echo x | mw message update '[[x'"
     Then the return code should be 1
     And STDERR should contain:

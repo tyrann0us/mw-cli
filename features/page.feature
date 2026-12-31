@@ -77,6 +77,18 @@ Feature: Read, edit and manage pages
       """
       Error: Can't read '/tmp'.
       """
+    When I try "printf '\374' | mw page create Foo"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The text from stdin isn't valid UTF-8.
+      """
+    When I try "printf '\374' > /tmp/latin1.wiki; mw page update Main_Page /tmp/latin1.wiki"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/latin1.wiki' isn't valid UTF-8.
+      """
     When I try "script -qec 'mw page update Main_Page' /dev/null"
     Then the return code should be 1
     And STDOUT should contain:
