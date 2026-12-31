@@ -10,7 +10,7 @@ Feature: Search and replace text in many pages
       fourth line
       """
     When I run "mw page create Foo /tmp/foo.wiki && echo 'No match' | mw page create Bar"
-    And I run "mw search-replace '/(w)orld|fourth/i' '$1ORLD' --dry-run"
+    And I run "mw search-replace '(w)orld|FOURTH' '$1ORLD' --regex --regex-flags=i --dry-run"
     Then STDOUT should be:
       """
       --- Foo
@@ -32,18 +32,18 @@ Feature: Search and replace text in many pages
 
   Scenario: Replace in all content pages after confirmation
     When I run "echo 'Hello world' | mw page create Foo && echo 'world' | mw page create Help:Foo"
-    And I try "mw search-replace '/world/' 'there'"
+    And I try "mw search-replace world there"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: No answer on stdin. Pass --yes to run without confirmation.
       """
-    When I run "echo n | mw search-replace '/world/' 'there'"
+    When I run "echo n | mw search-replace world there"
     Then STDERR should contain:
       """
       Make 1 replacement in 1 page? [y/n]
       """
-    When I run "echo y | mw search-replace '/world/' 'there' --summary="
+    When I run "echo y | mw search-replace world there --summary="
     Then STDOUT should be like:
       """
       Updated page 'Foo' (revision {id}, 1 replacement).
@@ -59,7 +59,7 @@ Feature: Search and replace text in many pages
     Then STDOUT should contain:
       """
           [actor_name] => Maintenance script
-          [comment_text] => Replace /world/ with "there" (mw search-replace)
+          [comment_text] => Replace "world" with "there" (mw search-replace)
           [rev_minor_edit] => 0
       """
     When I run "mw page get Help:Foo"
@@ -67,21 +67,43 @@ Feature: Search and replace text in many pages
       """
       world
       """
-    When I run "mw search-replace '/world/' 'there'"
+    When I run "mw search-replace world there"
     Then STDOUT should be:
       """
       Success: Made 0 replacements.
       """
-    When I run "mw search-replace '/world/' 'there' --dry-run"
+    When I run "mw search-replace world there --dry-run"
     Then STDOUT should be:
       """
       Success: 0 replacements to be made.
       """
 
+  Scenario: The search text and the replacement are literal without --regex
+    Given a file "/tmp/foo.wiki" with:
+      """
+      {{Old}} [[Old]] a/b #1 a.c abc
+      """
+    When I run "mw page create Foo /tmp/foo.wiki"
+    And I run "mw search-replace '{{Old}}' '{{New}}' --yes"
+    And I run "mw search-replace '[[Old]]' '[[New]]' --yes"
+    And I run "mw search-replace 'a.c' '$0 \0 \\$1' --yes"
+    And I run "mw page get Foo"
+    Then STDOUT should be:
+      """
+      {{New}} [[New]] a/b #1 $0 \0 \\$1 abc
+      """
+    # Characters that often delimit a pattern need no escaping.
+    When I run "mw search-replace '(a)/b #(\d)' '$2~$1' --regex --yes"
+    And I run "mw page get Foo"
+    Then STDOUT should be:
+      """
+      {{New}} [[New]] 1~a $0 \0 \\$1 abc
+      """
+
   Scenario: Scope by category and namespace
     When I run "echo 'a [[Category:Fruit]]' | mw page create Apple && echo 'a [[Category:Fruit]]' | mw page create Help:Apple"
     And I run "echo 'a' | mw page create Help:Banana"
-    And I run "mw --user=Admin search-replace '/a /' 'b ' --category=Category:Fruit --namespace=Help --summary=Fruit --minor --yes"
+    And I run "mw --user=Admin search-replace 'a ' 'b ' --category=Category:Fruit --namespace=Help --summary=Fruit --minor --yes"
     Then STDOUT should be like:
       """
       Updated page 'Help:Apple' (revision {id}, 1 replacement).
@@ -100,7 +122,7 @@ Feature: Search and replace text in many pages
           [comment_text] => Fruit
           [rev_minor_edit] => 1
       """
-    When I run "mw search-replace '/^a/' 'c' --category=Fruit --dry-run"
+    When I run "mw search-replace '^a' c --regex --category=Fruit --dry-run"
     Then STDOUT should contain:
       """
       +++ Apple
@@ -109,7 +131,7 @@ Feature: Search and replace text in many pages
       """
       Success: 1 replacement in 1 page to be made.
       """
-    When I run "mw search-replace '/^a/' 'c' --namespace=Help --dry-run"
+    When I run "mw search-replace '^a' c --regex --namespace=Help --dry-run"
     Then STDOUT should contain:
       """
       +++ Help:Banana
@@ -122,39 +144,63 @@ Feature: Search and replace text in many pages
   Scenario: Everything is checked before the first save
     When I run "echo 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!b' | mw page create Foo"
     And I run "echo '[1]' | mw page create MediaWiki:Foo.json"
-    And I try "mw search-replace '/foo' x"
+    And I try "mw search-replace '' x"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid regex '/foo': No ending delimiter '/' found.
+      Error: The search text is empty.
       """
-    When I try "mw search-replace '/a/' x --namespace=Nope"
+    When I try "mw search-replace a x --regex-flags=i"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --regex-flags needs --regex.
+      """
+    When I try "mw search-replace '(a' x --regex"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid regex '(a': Compilation failed: missing closing parenthesis at offset 2.
+      """
+    When I try "mw search-replace 'a\' x --regex"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid regex 'a\': \ at end of pattern.
+      """
+    When I try "mw search-replace a x --regex --regex-flags=iq"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid regex 'a': Unknown modifier 'q'.
+      """
+    When I try "mw search-replace a x --namespace=Nope"
     Then STDERR should contain:
       """
       Error: Unknown namespace 'Nope'.
       """
-    When I try "mw search-replace '/a/' x --namespace="
+    When I try "mw search-replace a x --namespace="
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Unknown namespace ''.
       """
-    When I try "mw search-replace '/a/' x --category='<'"
+    When I try "mw search-replace a x --category='<'"
     Then STDERR should contain:
       """
       Error: Invalid category '<'.
       """
-    When I try "mw --user=Nobody search-replace '/a/' x"
+    When I try "mw --user=Nobody search-replace a x"
     Then STDERR should contain:
       """
       Error: Invalid user 'Nobody'.
       """
-    When I try "mw search-replace '/(*LIMIT_MATCH=1000)(a+)+b/' x --yes"
+    When I try "mw search-replace '(*LIMIT_MATCH=1000)(a+)+b' x --regex --yes"
     Then STDERR should contain:
       """
       Error: Regex failed on 'Foo': Backtrack limit exhausted.
       """
-    When I try "mw search-replace '/]/' '' --namespace=MediaWiki --yes"
+    When I try "mw search-replace ']' '' --namespace=MediaWiki --yes"
     Then the return code should be 1
     And STDERR should contain:
       """
@@ -178,7 +224,7 @@ Feature: Search and replace text in many pages
 
   Scenario: Pages edited after they were read are skipped
     When I run "echo a | mw page create Foo && echo a | mw page create Bar"
-    And I try "rm -f /tmp/err; (until grep -q 'y/n' /tmp/err 2>/dev/null; do sleep 0.2; done; echo b | mw page update Bar >/dev/null; echo y) | mw search-replace '/^a$/' 'c' 2>/tmp/err; rc=$?; cat /tmp/err >&2; rm /tmp/err; exit $rc"
+    And I try "rm -f /tmp/err; (until grep -q 'y/n' /tmp/err 2>/dev/null; do sleep 0.2; done; echo b | mw page update Bar >/dev/null; echo y) | mw search-replace '^a$' c --regex 2>/tmp/err; rc=$?; cat /tmp/err >&2; rm /tmp/err; exit $rc"
     Then the return code should be 1
     And STDOUT should be like:
       """
@@ -200,7 +246,7 @@ Feature: Search and replace text in many pages
 
   Scenario: A change that the pre-save transform undoes saves nothing
     When I run "echo a | mw page create Foo"
-    And I run "mw search-replace '/a$/' 'a ' --namespace=0 --yes"
+    And I run "mw search-replace 'a$' 'a ' --regex --namespace=0 --yes"
     Then STDERR should contain:
       """
       Warning: No change: page 'Foo' would be saved with the same text.

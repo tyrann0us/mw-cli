@@ -86,7 +86,7 @@ $ mw page list --namespace=Help --format=json
 $ echo "Hello [[world]]" | mw page create Sandbox --summary="Test edit"
 $ mw page move Old_Title New_Title --reason="Rename"
 $ mw category list --prefix=Fruit
-$ mw search-replace '/colou?r/i' 'color' --namespace=0 --dry-run
+$ mw search-replace '[[Old page]]' '[[New page]]' --namespace=0 --dry-run
 $ mw recent-changes --limit=10
 $ mw user add-group Alice sysop --reason="New admin"
 $ mw media import logo.png --title=Wiki_logo.png --overwrite

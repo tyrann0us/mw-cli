@@ -46,7 +46,7 @@ $ mw --path=/var/www/w page list --namespace=Help --format=json
 $ echo "Hello [[world]]" | mw page create Sandbox --summary="Test edit"
 $ mw user add-group Alice sysop --reason="New admin"
 $ mw site read-only activate --reason="Upgrading"
-$ mw @prod search-replace '/colou?r/i' 'color' --dry-run
+$ mw @prod search-replace '[[Old page]]' '[[New page]]' --dry-run
 ```
 
 `mw help` lists all commands, and `mw help <command>` shows the options and examples of one. The [command reference](commands.html) has the same text for every command.

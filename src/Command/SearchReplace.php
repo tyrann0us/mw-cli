@@ -18,12 +18,17 @@ use StatusValue;
 use Wikimedia\Rdbms\IDBAccessObject;
 
 /**
- * Replaces text in many pages with a regular expression.
+ * Replaces text in many pages.
  */
 class SearchReplace extends Command
 {
+    // A byte that UTF-8 never uses, so no pattern contains it and has to escape it.
+    private const DELIMITER = "\xF7";
+
     /**
-     * Replaces text in many pages with a regular expression.
+     * Replaces text in many pages.
+     *
+     * Searches for the text as it is written, with case, unless --regex is given.
      *
      * Without --category or --namespace, it searches the content namespaces
      * ($wgContentNamespaces, usually only the main namespace). With both, it searches the
@@ -33,11 +38,17 @@ class SearchReplace extends Command
      *
      * ## OPTIONS
      *
-     * <regex>
-     * : PCRE pattern with delimiters, e.g. '/colou?r/i'.
+     * <old>
+     * : Text to search for or, with --regex, a pattern.
      *
-     * <replacement>
-     * : Replacement text. $1, $2 … insert the groups the pattern captured.
+     * <new>
+     * : Replacement text. With --regex, $1, $2 … insert the groups the pattern captured.
+     *
+     * [--regex]
+     * : Read <old> as a PCRE pattern without delimiters, e.g. 'colou?r'.
+     *
+     * [--regex-flags=<flags>]
+     * : PCRE modifiers for the pattern, e.g. i to ignore case.
      *
      * [--category=<category>]
      * : Only pages in this category, e.g. Fruit or Category:Fruit. The prefix can be in the
@@ -51,7 +62,7 @@ class SearchReplace extends Command
      *
      * [--summary=<summary>]
      * : Edit summary. If left out or empty:
-     * "Replace <regex> with "<replacement>" (mw search-replace)".
+     * 'Replace "<old>" with "<new>" (mw search-replace)'.
      *
      * [--minor]
      * : Mark the edits as minor.
@@ -61,20 +72,21 @@ class SearchReplace extends Command
      *
      * ## EXAMPLES
      *
-     *     mw search-replace '/\bteh\b/' 'the' --dry-run
-     *     mw search-replace '/\[\[Category:Old\]\]/' '[[Category:New]]' --category=Old --yes
-     *     mw --user=Admin search-replace '/(\d+) EUR/' '€$1' --namespace=Help --minor
+     *     mw search-replace 'http://example.org' 'https://example.org' --dry-run
+     *     mw search-replace '[[Category:Old]]' '[[Category:New]]' --category=Old --yes
+     *     mw search-replace '\bcolou?r\b' 'color' --regex --regex-flags=i --dry-run
+     *     mw --user=Admin search-replace '(\d+) EUR' '€$1' --regex --namespace=Help --minor
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
      */
     public function __invoke(array $args, array $assocArgs): void
     {
-        [$regex, $replacement] = $args;
-        self::checkRegex($regex);
+        [$old, $new] = $args;
+        $regex = self::regex($old, $assocArgs);
         $pages = $this->pages($assocArgs);
         $dryRun = !empty($assocArgs['dry-run']);
-        [$changes, $total] = $this->changes($pages, $regex, $replacement, $dryRun);
+        [$changes, $total] = $this->changes($pages, $regex, $old, $new, $dryRun);
 
         if (!$changes) {
             Runner::success($dryRun ? '0 replacements to be made.' : 'Made 0 replacements.');
@@ -91,7 +103,7 @@ class SearchReplace extends Command
 
         $comment = CommentStoreComment::newUnsavedComment((string) (
             ($assocArgs['summary'] ?? '')
-                ?: "Replace $regex with \"$replacement\" (mw search-replace)"
+                ?: "Replace \"$old\" with \"$new\" (mw search-replace)"
         ));
         $flags = EDIT_UPDATE | (!empty($assocArgs['minor']) ? EDIT_MINOR : 0);
         $results = ['saved' => 0, 'skipped' => 0, 'unchanged' => 0];
@@ -110,31 +122,50 @@ class SearchReplace extends Command
     }
 
     /**
-     * Fails with the compiler's message if the pattern doesn't compile.
+     * The regular expression for the search text, or null without --regex. Fails with the
+     * compiler's message if the pattern doesn't compile.
+     *
+     * @param array<string,string|bool> $assocArgs
      */
-    private static function checkRegex(string $regex): void
+    private static function regex(string $old, array $assocArgs): ?string
     {
-        set_error_handler(static function (int $errno, string $message) use ($regex): never {
+        $old === '' && Runner::error('The search text is empty.');
+        if (empty($assocArgs['regex'])) {
+            isset($assocArgs['regex-flags']) && Runner::error('--regex-flags needs --regex.');
+            return null;
+        }
+        $regex = self::DELIMITER . $old . self::DELIMITER . ($assocArgs['regex-flags'] ?? '');
+        set_error_handler(static function (int $errno, string $message) use ($old): never {
             $message = str_replace('preg_match(): ', '', $message);
-            Runner::error("Invalid regex '$regex': $message.");
+            // Only a \ at the end, which escapes the delimiter, can hide it.
+            str_starts_with($message, 'No ending delimiter') && $message = '\ at end of pattern';
+            Runner::error("Invalid regex '$old': $message.");
         });
         try {
             preg_match($regex, '');
         } finally {
             restore_error_handler();
         }
+        return $regex;
     }
 
     /**
-     * Reads every page and replaces in memory. With $dryRun, prints a diff per changed page.
+     * Reads every page and replaces in memory, $search as it is written if $regex is null. With
+     * $dryRun, prints a diff per changed page.
      *
      * @param iterable<PageIdentity> $pages
      * @return array{0: list<array{0: PageIdentity, 1: string, 2: int, 3: Content, 4: int}>, 1: int}
      *     Page, name, revision ID read, new content and replacement count per changed page, and
      *     the total number of replacements.
      */
-    private function changes(iterable $pages, string $regex, string $replacement, bool $dryRun): array
-    {
+    private function changes(
+        iterable $pages,
+        ?string $regex,
+        string $search,
+        string $replacement,
+        bool $dryRun
+    ): array {
+
         $factory = $this->services()->getWikiPageFactory();
         $changes = [];
         $total = 0;
@@ -145,8 +176,10 @@ class SearchReplace extends Command
             $name = $wikiPage->getTitle()->getPrefixedText();
             $content = $wikiPage->getContent(RevisionRecord::RAW);
             $old = $content?->serialize() ?? '';
-            $new = preg_replace($regex, $replacement, $old, -1, $count)
-                ?? Runner::error("Regex failed on '$name': " . preg_last_error_msg() . '.');
+            $new = $regex === null
+                ? str_replace($search, $replacement, $old, $count)
+                : preg_replace($regex, $replacement, $old, -1, $count)
+                    ?? Runner::error("Regex failed on '$name': " . preg_last_error_msg() . '.');
             if ($content === null || $new === $old) {
                 continue;
             }
