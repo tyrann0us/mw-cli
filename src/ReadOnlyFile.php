@@ -56,10 +56,10 @@ final class ReadOnlyFile
 
     /**
      * Whether $wgReadOnlyFile makes the wiki read-only: it exists and isn't empty, as MediaWiki
-     * checks it, so it counts even if this user can't read it. Only called once $wgReadOnly is
-     * known to be unset.
+     * checks it, so it counts even if this user can't read it. Callers must know that
+     * $wgReadOnly is unset, which would win over the file.
      */
-    private function isActive(): bool
+    public function isActive(): bool
     {
         $file = $this->path();
         return is_file($file) && filesize($file) > 0;

@@ -90,7 +90,7 @@ Feature: Update MediaWiki
       Success: MediaWiki is at the latest version.
       """
 
-  Scenario: update puts the files back and leaves the wiki read-only if a step fails
+  Scenario: update puts the files back and leaves the wiki read-only if update.php fails
     When I run "mkdir /var/www/html/scenario/src/new/maintenance && echo '<?php exit(1);' > /var/www/html/scenario/src/new/maintenance/update.php && sh /var/www/html/scenario/pack.sh"
     And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update --skip-db-backup --yes"
     Then the return code should be 1
@@ -105,15 +105,18 @@ Feature: Update MediaWiki
     And I run "! grep -q updated /tmp/mw-cli-wiki/index.php && grep -q UpdateMediaWiki /tmp/mw-cli-wiki/maintenance/update.php"
     And I run "test ! -e /tmp/mw-cli-wiki/includes/MwCliNew.php && test -e /tmp/mw-cli-wiki/includes/MwCliGone.php"
     And I run "mw --path=/tmp/mw-cli-wiki site read-only is-active"
-    # With LOCK, the failing update.php puts a directory where the read-only file goes.
+    # With LOCK, the failing update.php puts a directory where the read-only file goes. It also
+    # makes a new file impossible to remove: sysfs, which has one of that name, is read-only.
     Given a file "/var/www/html/scenario/src/new/maintenance/update.php" with:
       """
       <?php
       getenv('LOCK') && mkdir(getenv('LOCK'));
+      rename('/tmp/mw-cli-wiki/includes/mwcli', '/tmp/mw-cli-wiki/includes/mwcli-old');
+      symlink('/sys/kernel', '/tmp/mw-cli-wiki/includes/mwcli');
       exit(1);
       """
     # Out of the cache, so the update downloads the release again.
-    When I run "sh /var/www/html/scenario/pack.sh && mv /root/.mw/cache /tmp/mw-cli-wiki/old-cache"
+    When I run "touch /var/www/html/scenario/src/new/includes/mwcli/uevent_seqnum && sh /var/www/html/scenario/pack.sh && mv /root/.mw/cache /tmp/mw-cli-wiki/old-cache"
     And I run "mw --path=/tmp/mw-cli-wiki site read-only deactivate"
     And I try "LOCK=$(mw --path=/tmp/mw-cli-wiki config get ReadOnlyFile) MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update --skip-db-backup --yes"
     Then the return code should be 1
@@ -121,6 +124,63 @@ Feature: Update MediaWiki
       """
       , but the wiki isn't read-only. The backup is in
       """
+    And STDERR should contain:
+      """
+      . Not all of its files are back at
+      """
+
+  Scenario: update keeps read-only mode that someone switches on while it asks
+    # Answers the question only once the wiki is read-only.
+    Given a file "/var/www/html/scenario/answer.sh" with:
+      """
+      for i in $(seq 300); do grep -q y/n /tmp/mw-cli-wiki/prompt && break; sleep 0.1; done
+      mw --path=/tmp/mw-cli-wiki site read-only activate --reason=Maintenance > /dev/null
+      echo y
+      """
+    When I run "sh /var/www/html/scenario/pack.sh && touch /tmp/mw-cli-wiki/prompt"
+    And I try "sh /var/www/html/scenario/answer.sh | MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update --skip-db-backup 2> /tmp/mw-cli-wiki/prompt; code=$?; cat /tmp/mw-cli-wiki/prompt >&2; exit $code"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The wiki has become read-only, so update.php can't run. Make it editable first.
+      """
+    When I run "mw --path=/tmp/mw-cli-wiki site read-only status"
+    Then STDOUT should be:
+      """
+      The wiki is read-only: Maintenance.
+      """
+
+  Scenario: update leaves the wiki editable if a step fails before update.php runs
+    # A file where the directory of the backups goes, so the backup fails.
+    When I run "sh /var/www/html/scenario/pack.sh && mkdir -p /root/.mw && touch /root/.mw/backups"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:/var/www/html/scenario/bin mw --path=/tmp/mw-cli-wiki core update --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      . Nothing was changed, and the wiki isn't read-only.
+      """
+    When I try "mw --path=/tmp/mw-cli-wiki site read-only is-active"
+    Then the return code should be 1
+    # A file that can't be read, so copying the files into the backup fails.
+    When I run "mv /root/.mw/backups /tmp/mw-cli-wiki/no-backups && ln -s /proc/self/mem /tmp/mw-cli-wiki/includes/MwCliNew.php"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:/var/www/html/scenario/bin mw --path=/tmp/mw-cli-wiki core update --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      . Nothing was changed, and the wiki isn't read-only. An incomplete backup is in '/root/.mw/backups/
+      """
+    And I run "ls /root/.mw/backups/*/*/database.*"
+    # A directory where a file of the release goes, so replacing the files fails.
+    When I run "unlink /tmp/mw-cli-wiki/includes/MwCliNew.php && mkdir -p /tmp/mw-cli-wiki/includes/MwCliNew.php/dir"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update --skip-db-backup --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      , and the wiki isn't read-only. The backup is in
+      """
+    And I run "! grep -q updated /tmp/mw-cli-wiki/index.php && test -e /tmp/mw-cli-wiki/includes/MwCliGone.php"
+    When I try "mw --path=/tmp/mw-cli-wiki site read-only is-active"
+    Then the return code should be 1
 
   Scenario: update checks everything first and changes nothing if a check fails
     # A changed core file, a release that needs a newer PHP and database, an extension that

@@ -279,7 +279,8 @@ class Core extends Command
      * replaces into ~/.mw/backups/ and replaces the release's files, its bundled extensions and
      * skins included. Last, it runs `mw core update-db`. LocalSettings.php, images/, other
      * extensions and skins, and files that aren't part of a release stay. If a step fails, it
-     * puts the files back, makes the wiki read-only and says where the backup is.
+     * puts the files back and says where the backup is. Afterwards the wiki is read-only if the
+     * database update had started or a file couldn't be put back, and editable otherwise.
      *
      * After an update, only the wiki's newest 3 backups stay, and the cache keeps the tarballs
      * of the newest 3 versions. `keep = 5` in ~/.mw/config.ini or mw.ini changes that number;
@@ -761,8 +762,9 @@ class Core extends Command
 
     /**
      * Backs up the database and the files, replaces the files and runs update.php. If anything
-     * fails, even a PHP error, the files are put back and the wiki is read-only: a database
-     * that update.php changed halfway needs a look before it's restored.
+     * fails, even a PHP error, the files are put back. The wiki is read-only afterwards if
+     * update.php was started, as a database that it changed halfway needs a look before it's
+     * restored, or if a file couldn't be put back. Otherwise it's as before and editable again.
      *
      * The wiki is read-only from the backup on, so the backup misses no edit, until the files
      * are replaced: update.php fails on a read-only wiki. Ctrl-C, a closed SSH connection
@@ -786,10 +788,15 @@ class Core extends Command
         $added = array_filter($new, static fn (string $path): bool => !is_file("$wiki/$path"));
         $readOnly = new ReadOnlyFile($this->services()->getMainConfig());
         $reason = "MediaWiki is being updated to $target.";
+        // Someone else may have switched it on since the checks, while the question waited.
+        $readOnly->isActive() && Runner::error(
+            "The wiki has become read-only, so update.php can't run. Make it editable first."
+        );
         Runner::progress('Making the wiki read-only...');
-        $readOnly->activate($reason, true);
+        $readOnly->activate($reason, false);
         $previous = self::ignoreSignals();
         $saved = [];
+        $updating = false;
         try {
             Runner::progress("Backing up to '$backup'...");
             $skipDb || $this->backupDatabase($backup);
@@ -807,11 +814,24 @@ class Core extends Command
             // vendor/ comes with the release, which doesn't always match its composer.json
             // (1.47.1 requires guzzle 7.17.0 and ships 7.18.0), so update.php's check of it
             // would fail.
+            $updating = true;
             $this->maintenance(['update', '--quick', '--skip-external-dependencies']);
         } catch (Throwable $exception) {
             $exception->getMessage() === '' || Runner::warning($exception->getMessage());
+            // Before the files are put back, so nobody edits meanwhile.
+            $updating && self::switchReadOnly($readOnly, $reason);
             $failed = self::restore($wiki, "$backup/files", $added, $saved);
-            self::rollbackError($readOnly, $reason, $target, $backup, $failed === []);
+            $keep = $updating || $failed !== [];
+            $updating || self::switchReadOnly($readOnly, $keep ? $reason : null);
+            // Until all files are saved, none is replaced. The backup can hold a database dump.
+            [$files, $name] = match (true) {
+                $saved === [] => ['Nothing was changed', 'An incomplete backup'],
+                $failed === [] => ['Its files are back at ' . MW_VERSION, 'The backup'],
+                default => ['Not all of its files are back at ' . MW_VERSION, 'The backup'],
+            };
+            $state = self::readOnlyState($readOnly->isActive(), $keep);
+            $where = is_dir($backup) ? " $name is in '$backup'." : '';
+            Runner::error("Can't update MediaWiki to $target. $files$state$where");
         } finally {
             self::restoreSignals($previous);
         }
@@ -862,29 +882,25 @@ class Core extends Command
     }
 
     /**
-     * Makes the wiki read-only again after a failed update and ends with where things stand.
+     * The end of a failed update's error: whether the wiki is read-only, and whether it should be.
      */
-    private static function rollbackError(
-        ReadOnlyFile $readOnly,
-        string $reason,
-        string $target,
-        string $backup,
-        bool $restored
-    ): never {
+    private static function readOnlyState(bool $active, bool $expected): string
+    {
+        return ($active === $expected ? ', and' : ', but') . ' the wiki '
+            . ($active ? 'is' : "isn't") . ' read-only.';
+    }
 
-        // Its error mustn't hide where the backup is.
+    /**
+     * Makes the wiki read-only for $reason after a failed update, or editable without one.
+     */
+    private static function switchReadOnly(ReadOnlyFile $readOnly, ?string $reason): void
+    {
+        // Its error mustn't hide where things stand.
         try {
-            $readOnly->activate($reason, true);
-            $state = ', and the wiki is read-only.';
+            $reason === null ? $readOnly->deactivate() : $readOnly->activate($reason, true);
         } catch (ExitException $exception) {
             Runner::warning($exception->getMessage());
-            $state = ", but the wiki isn't read-only.";
         }
-        Runner::error(
-            "Can't update MediaWiki to $target. "
-            . ($restored ? 'Its files are back at ' : 'Not all of its files are back at ')
-            . MW_VERSION . "$state The backup is in '$backup'."
-        );
     }
 
     /**
@@ -937,7 +953,7 @@ class Core extends Command
 
     /**
      * Puts the backed-up files back and removes the files that the update added. Goes on past
-     * a file it can't write, and returns those.
+     * a file it can't write or remove, and returns those.
      *
      * @param array<string> $added
      * @param list<string> $saved
@@ -945,13 +961,15 @@ class Core extends Command
      */
     private static function restore(string $wiki, string $files, array $added, array $saved): array
     {
-        foreach ($added as $path) {
-            is_file("$wiki/$path") && unlink("$wiki/$path");
-        }
-        return array_filter(
+        $left = array_filter(
+            $added,
+            static fn (string $path): bool => is_file("$wiki/$path") && !unlink("$wiki/$path")
+        );
+        $failed = array_filter(
             $saved,
             static fn (string $path): bool => !self::write("$files/$path", "$wiki/$path")
         );
+        return [...$left, ...$failed];
     }
 
     /**
