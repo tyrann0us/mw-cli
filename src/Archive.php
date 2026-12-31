@@ -10,6 +10,8 @@ use UnexpectedValueException;
 
 /**
  * Unpacks .zip and .tar.gz archives, for `mw cli package install` and `mw extension install`.
+ *
+ * @internal
  */
 final class Archive
 {

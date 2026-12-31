@@ -14,6 +14,8 @@ use Wikimedia\Rdbms\IDBAccessObject;
 /**
  * Reads a page's wikitext and changes the category links in it. Used by `mw page category` and
  * `mw category move`.
+ *
+ * @internal
  */
 final class CategoryLinks
 {

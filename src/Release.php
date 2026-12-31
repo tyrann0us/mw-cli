@@ -15,6 +15,8 @@ use Generator;
  * signature checked on every use if gpgv is installed. The tarball is read by a tar reader of
  * its own: PharData cuts paths longer than 100 bytes, which the release tarballs keep in pax
  * headers.
+ *
+ * @internal
  */
 final class Release
 {

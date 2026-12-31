@@ -12,6 +12,7 @@ namespace MwCli;
  * `mw help` prints the text, and Runner::validate() checks the arguments and options against
  * the tokens before MediaWiki loads.
  *
+ * @internal
  * @phpstan-type SynopsisData array{
  *     summary: string,
  *     text: string,

@@ -35,6 +35,9 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
  * `mw search-replace`). Public methods are subcommands, or the class has __invoke() and none.
  * Each takes (array $args, array $assocArgs) and documents its options in its docblock, see
  * Synopsis.
+ *
+ * Commands of packages and extensions extend this class too. What they can rely on is listed
+ * under "Stable API" in README.md; everything else is marked @internal.
  */
 abstract class Command
 {
@@ -113,6 +116,8 @@ abstract class Command
 
     /**
      * The registered user with this name, or with this ID if no user has that name.
+     *
+     * @internal
      */
     protected function registeredUser(string $name): ?User
     {
@@ -131,6 +136,8 @@ abstract class Command
     /**
      * A replica of the database with the link tables. After 1.43 they can have a database of
      * their own.
+     *
+     * @internal
      */
     protected function linksDatabase(): IReadableDatabase
     {
@@ -144,6 +151,7 @@ abstract class Command
      * listing the known ones in the order given. Every option or argument with a fixed set of
      * values is checked here, also those of the shared classes and enums.
      *
+     * @internal
      * @param string[] $names
      * @param string[] $known
      * @param string $what What the names are, such as 'group'.
@@ -167,6 +175,7 @@ abstract class Command
      *
      * A template, not StatusValue<mixed>: StatusValue only became generic after 1.43.
      *
+     * @internal
      * @template T of StatusValue
      * @param T $status
      */
@@ -180,6 +189,8 @@ abstract class Command
 
     /**
      * New content in this content model, from a file or, for -, stdin.
+     *
+     * @internal
      */
     protected function newContent(string $model, string $file): Content
     {
@@ -192,6 +203,8 @@ abstract class Command
      * The text of a file or, for -, of stdin. $what names it in the error for a terminal, where
      * reading would wait for typed input. Text that isn't UTF-8 is refused: PageUpdater would save
      * it as it is, because MediaWiki cleans text only in web requests.
+     *
+     * @internal
      */
     protected static function readText(string $file, string $what): string
     {
@@ -213,6 +226,8 @@ abstract class Command
      * The serialized text of the page's current revision, or null if there is none or it can't be
      * read: its stored text is missing, or its content model is no longer installed. MediaWiki
      * doesn't hide the text of a current revision.
+     *
+     * @internal
      */
     protected function pageText(PageIdentity $page): ?string
     {
@@ -224,6 +239,8 @@ abstract class Command
     /**
      * A revision's main content, or null if its text can't be read or its content model isn't
      * installed.
+     *
+     * @internal
      */
     protected function content(RevisionRecord $revision): ?Content
     {
@@ -240,6 +257,8 @@ abstract class Command
      * The updater for an edit. Every command gets it here, so that edits by a user with the bot
      * right are marked as bot edits in recent changes. MediaWiki itself marks only that user's log
      * entries, e.g. for moves, deletions and uploads.
+     *
+     * @internal
      */
     protected function pageUpdater(PageIdentity $page, User $performer): PageUpdater
     {
@@ -250,6 +269,8 @@ abstract class Command
     /**
      * Saves the content, or returns null if the text didn't change. With $baseRevision, the
      * revision the new content was made from, an edit saved since then ends the command.
+     *
+     * @internal
      */
     protected function saveContent(
         PageIdentity $page,
@@ -276,6 +297,8 @@ abstract class Command
 
     /**
      * Ends the command with the reason if the wiki is read-only.
+     *
+     * @internal
      */
     protected function failIfReadOnly(): void
     {
@@ -290,6 +313,7 @@ abstract class Command
      * old file whole, and a link of that name, which could point anywhere, is replaced and not
      * followed. A file it replaces keeps its permissions. $write gets the temporary file's path.
      *
+     * @internal
      * @param callable(string): bool $write
      */
     protected static function replaceFile(string $file, callable $write): bool
@@ -305,6 +329,8 @@ abstract class Command
 
     /**
      * Ends the command unless --file names a file it can write, before anything is written.
+     *
+     * @internal
      */
     protected function checkFile(?string $file): void
     {
@@ -320,6 +346,8 @@ abstract class Command
     /**
      * Ends the command if the wiki, or its file storage on its own (e.g. during maintenance),
      * is read-only.
+     *
+     * @internal
      */
     protected function failIfStorageReadOnly(): void
     {
@@ -332,6 +360,7 @@ abstract class Command
      * Runs a maintenance script through maintenance/run.php in a PHP process of its own, quiet
      * under --quiet. If the script fails, the command ends with the script's exit code.
      *
+     * @internal
      * @param string[] $args The script name and its arguments.
      * @param bool $interactive Whether the script is a prompt the user types into.
      * @param string|null $path The wiki's files, for a wiki that isn't installed yet.
@@ -369,6 +398,8 @@ abstract class Command
 
     /**
      * "The wiki is read-only: <reason>." for a read-only reason, with one final period.
+     *
+     * @internal
      */
     protected static function readOnlyMessage(string $reason): string
     {
@@ -379,6 +410,8 @@ abstract class Command
 
     /**
      * An --expiry value as a Unix timestamp, or 'infinity'. Fails unless it's in the future.
+     *
+     * @internal
      */
     protected static function expiry(string $input): int|string
     {
@@ -393,6 +426,8 @@ abstract class Command
 
     /**
      * A count with its noun for a message: 1 page, 2 pages.
+     *
+     * @internal
      */
     protected static function plural(int $count, string $noun): string
     {
@@ -401,6 +436,8 @@ abstract class Command
 
     /**
      * A unified diff between two texts, headed by their names. An empty text has no lines.
+     *
+     * @internal
      */
     protected static function diff(string $oldName, string $old, string $newName, string $new): string
     {
@@ -427,6 +464,7 @@ abstract class Command
     /**
      * Names quoted for a message: 'a', 'b', 'c'.
      *
+     * @internal
      * @param string[] $items
      */
     protected static function quoted(array $items): string
@@ -437,6 +475,8 @@ abstract class Command
     /**
      * The user name from an option such as --by, as MediaWiki stores it: a user's name, or its ID
      * if no user has that name, or an IP address (2001:DB8:0:0:0:0:0:1 for 2001:db8::1).
+     *
+     * @internal
      */
     protected function userName(string $option, string $name): string
     {
@@ -452,6 +492,8 @@ abstract class Command
 
     /**
      * A database timestamp as 'Y-m-d H:i:s' in UTC, or null.
+     *
+     * @internal
      */
     protected static function timestamp(?string $timestamp): ?string
     {
@@ -501,6 +543,8 @@ abstract class Command
     /**
      * Fails unless Semantic MediaWiki 7 or later is loaded. $command names the command in the
      * error.
+     *
+     * @internal
      */
     protected function needsSmw(string $command): void
     {
@@ -513,6 +557,7 @@ abstract class Command
     /**
      * Applies --limit to the query, if given.
      *
+     * @internal
      * @param array<string,string|bool> $assocArgs
      */
     protected function applyLimit(SelectQueryBuilder $query, array $assocArgs): void
@@ -528,6 +573,7 @@ abstract class Command
      * number of entries instead, all of them without --limit, counted in the database. One row is
      * left in the query then, which Formatter checks the names in --field and --fields against.
      *
+     * @internal
      * @param array<string,string|bool> $assocArgs
      */
     protected function limitLatest(SelectQueryBuilder $query, array $assocArgs): ?int
@@ -544,6 +590,8 @@ abstract class Command
 
     /**
      * A condition for titles in this DB key field that start with the prefix, written as on a page.
+     *
+     * @internal
      */
     protected function titlePrefix(
         IReadableDatabase $db,
@@ -561,6 +609,8 @@ abstract class Command
 
     /**
      * The category title for a name with or without the (localized) namespace prefix.
+     *
+     * @internal
      */
     protected function category(string $name): Title
     {

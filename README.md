@@ -172,6 +172,20 @@ A MediaWiki extension adds commands with the `MwCliCommands` hook in its `extens
 
 The handler gets `array &$commands` and adds its commands, for example `$commands['my-cmd'] = self::class;`. MW-CLI knows these commands only after MediaWiki has loaded, so `mw help` doesn't list them. `mw help my-cmd` shows the help of one.
 
+### Stable API
+
+From version 1.0 on, MW-CLI follows [semantic versioning](https://semver.org/) for what packages and extensions build on:
+
+* `extra.mw-cli.commands` in `composer.json` and the `MwCliCommands` hook.
+* How a subclass of `MwCli\Command` works: its public methods are the subcommands, or `__invoke()` is the command itself. They get `(array $args, array $assocArgs)`, and their docblocks are the help text and the input validation.
+* In `MwCli\Command`: the constants `NEEDS_WIKI`, `GROUPS` and `NAMES`, the methods `services()`, `performer()`, `limit()`, `namespace()` and `statusText()`, and `$this->cli->flag()` for the global flags `path` and `user`.
+* In `MwCli\Runner`: `line()`, `progress()`, `success()`, `warning()`, `error()` and `confirm()`.
+* In `MwCli\Formatter`: `items()` and `item()`, including the names of their parameters, such as `ids:` for the field that `--format=ids` prints.
+
+Everything else can change in any release, including the built-in command classes and all code marked `@internal`.
+
+MW-CLI may add methods to `Command` in a minor release. If your class has a method of the same name, PHP can stop with a fatal error. Put helpers into a class of their own, or give their names a prefix. Commands can't have options named like a global flag or `--wiki`, which is reserved.
+
 ## Roadmap
 
 Planned commands and features are tracked in the [MW-CLI roadmap](https://github.com/users/tyrann0us/projects/1) project.

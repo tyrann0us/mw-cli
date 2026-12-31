@@ -20,6 +20,8 @@ use Wikimedia\Rdbms\IMaintainableDatabase;
  * environment, which other users can't read, never in argv. For SQLite no client can be counted
  * on, so the dump is written and read here: one statement per line, so a line that ends with ;
  * ends a statement, and each value in its own storage class (see literal()).
+ *
+ * @internal
  */
 final class DatabaseDump
 {

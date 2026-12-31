@@ -15,6 +15,8 @@ use Throwable;
  * own: its composer.json requires the installed packages. A package from a directory, a git URL
  * or a .zip file needs a repository there too; extra.mw-cli.sources records which one, so that
  * it goes with the package. Package names are kept in lower case, as Composer compares them.
+ *
+ * @internal
  */
 final class Package
 {

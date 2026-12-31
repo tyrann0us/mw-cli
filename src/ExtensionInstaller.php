@@ -13,6 +13,8 @@ use UnexpectedValueException;
  * Installs extensions or skins, for `mw extension install` and `mw skin install`: by name from
  * the tarballs that mediawiki.org's ExtensionDistributor offers for each branch, or from an
  * archive, a git repository or a directory.
+ *
+ * @internal
  */
 final class ExtensionInstaller
 {

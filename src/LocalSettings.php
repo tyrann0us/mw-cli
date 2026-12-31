@@ -7,6 +7,8 @@ namespace MwCli;
 /**
  * Edits LocalSettings.php by its PHP tokens. Used by `mw config set` and to activate, deactivate
  * and update extensions and skins.
+ *
+ * @internal
  */
 final class LocalSettings
 {

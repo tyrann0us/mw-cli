@@ -13,6 +13,8 @@ use MediaWiki\User\User;
 /**
  * Moves a page together with its talk page and subpages. Used by `mw page move` and
  * `mw category move`.
+ *
+ * @internal
  */
 final class PageMoves
 {

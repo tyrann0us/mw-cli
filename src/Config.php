@@ -10,6 +10,8 @@ namespace MwCli;
  * INI section named after it, such as [@prod].
  *
  * INI instead of YAML because config is read before MediaWiki (and its YAML parser) loads.
+ *
+ * @internal
  */
 class Config
 {

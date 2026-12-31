@@ -14,7 +14,9 @@ use ReflectionMethod;
  */
 class Runner
 {
+    /** @internal */
     public const VERSION = '0.1.0-dev';
+    /** @internal */
     public const GLOBAL_FLAGS = ['path', 'ssh', 'user', 'quiet', 'skip-packages'];
 
     /** @var array<string,class-string<Command>> */
@@ -36,6 +38,7 @@ class Runner
     private ?string $wikiPath = null;
 
     /**
+     * @internal
      * @param string[] $argv
      */
     public function __construct(array $argv, string $cwd, ?string $home)
@@ -109,6 +112,7 @@ class Runner
     }
 
     /**
+     * @internal
      * @return array<string,class-string<Command>> Command classes by command name.
      */
     public function commands(): array
@@ -117,6 +121,7 @@ class Runner
     }
 
     /**
+     * @internal
      * @return string[] Alias names from the config files, such as @prod.
      */
     public function aliases(): array
@@ -126,6 +131,7 @@ class Runner
     }
 
     /**
+     * @internal
      * @return string[] Config files that were read.
      */
     public function configFiles(): array
@@ -136,6 +142,7 @@ class Runner
     /**
      * --key=value, --flag (true), --no-flag (false), everything after -- is positional.
      *
+     * @internal
      * @param string[] $argv
      * @return array{0: string[], 1: array<string,string|bool>}
      */
@@ -164,6 +171,7 @@ class Runner
      * It passes on the command line without --ssh and the alias. bin/mw runs it and exits with
      * the remote exit code.
      *
+     * @internal
      * @param bool|null $tty Whether stdin and stdout are terminals; detected when null.
      */
     public function sshCommand(?bool $tty = null): ?string
@@ -213,6 +221,7 @@ class Runner
             . ' -- ' . escapeshellarg($target) . ' ' . escapeshellarg($remote);
     }
 
+    /** @internal */
     public function needsWiki(): bool
     {
         $name = $this->args[0] ?? 'help';
@@ -242,6 +251,7 @@ class Runner
         return ($this->args[0] ?? '') === 'cli' && ($this->args[1] ?? '') === 'completions';
     }
 
+    /** @internal */
     public function isJobRun(): bool
     {
         return ($this->args[0] ?? '') === 'job' && ($this->args[1] ?? '') === 'run';
@@ -251,6 +261,8 @@ class Runner
      * How many release tarballs in the cache and backups of `mw core update` to keep: `keep` in
      * the config files, 3 by default, 0 for all. A setting of MW-CLI, not of a wiki, so an alias
      * can't change it.
+     *
+     * @internal
      */
     public function keep(): int
     {
@@ -261,12 +273,15 @@ class Runner
 
     /**
      * ~/.mw/cache, for downloads that are kept, such as MediaWiki's release tarballs.
+     *
+     * @internal
      */
     public function cacheDir(): string
     {
         return $this->home !== null ? "$this->home/.mw/cache" : self::error('HOME is not set.');
     }
 
+    /** @internal */
     public function packagesDir(): string
     {
         return $this->packagesDirOrNull()
@@ -293,6 +308,8 @@ class Runner
 
     /**
      * Registers commands declared by loaded MediaWiki extensions via the MwCliCommands hook.
+     *
+     * @internal
      */
     public function registerExtensionCommands(): void
     {
@@ -315,6 +332,8 @@ class Runner
 
     /**
      * MediaWiki root from --path, or the nearest parent of the cwd that is one. Looked up once.
+     *
+     * @internal
      */
     public function wikiPath(): string
     {
@@ -344,6 +363,8 @@ class Runner
      * --path for a command that puts a wiki there, such as `mw core download`: only as given on
      * the command line, as the path in the config files names an existing wiki. By default the
      * cwd. It needn't hold a wiki yet.
+     *
+     * @internal
      */
     public function targetPath(): string
     {
@@ -352,6 +373,8 @@ class Runner
 
     /**
      * $path with ~ expanded and made absolute against the cwd.
+     *
+     * @internal
      */
     public function absolutePath(string $path): string
     {
@@ -415,6 +438,8 @@ class Runner
 
     /**
      * Dispatches to the command. Returns the exit code.
+     *
+     * @internal
      */
     public function run(): int
     {
@@ -444,6 +469,8 @@ class Runner
     /**
      * Checks args and options against the method's docblock. bin/mw calls it before loading
      * MediaWiki, so usage errors don't need a wiki.
+     *
+     * @internal
      */
     public function validate(): void
     {
@@ -466,6 +493,7 @@ class Runner
      * The command line after the command and subcommand, as typed, minus mw's global flags.
      * For passing arguments on unchanged, e.g. repeated options.
      *
+     * @internal
      * @return string[]
      */
     public function rawArgs(): array
@@ -492,6 +520,7 @@ class Runner
     /**
      * The command and subcommand words of this invocation, e.g. [ 'page', 'category', 'list' ].
      *
+     * @internal
      * @return string[]
      */
     public function commandWords(): array
@@ -508,6 +537,7 @@ class Runner
      * Words that start subcommand names without naming one (`page category`) are a group:
      * the method is then null and the group's words are returned in place of the args.
      *
+     * @internal
      * @param string[] $args
      * @return array{0: class-string<Command>, 1: ?string, 2: string[]}
      *     Class, method (null: show help), args.
@@ -559,6 +589,7 @@ class Runner
     }
 
     /**
+     * @internal
      * @param class-string<Command> $class
      * @return string[] Public methods that are subcommands.
      */
@@ -580,6 +611,7 @@ class Runner
     }
 
     /**
+     * @internal
      * @param class-string<Command> $class
      */
     public function usage(string $class, string $method): string
@@ -594,6 +626,7 @@ class Runner
     /**
      * The subcommands in a group, sorted by name: name after the group's words => method.
      *
+     * @internal
      * @param class-string<Command> $class
      * @param string[] $group
      * @return array<string,string>
@@ -635,6 +668,7 @@ class Runner
      * The subcommand's words: categoryList is `category list`, unless the class's NAMES gives
      * the method a hyphenated name.
      *
+     * @internal
      * @param class-string<Command> $class
      */
     public static function subcommandName(string $class, string $method): string
@@ -644,12 +678,15 @@ class Runner
 
     /**
      * SearchReplace or searchReplace to search-replace.
+     *
+     * @internal
      */
     public static function kebab(string $name): string
     {
         return strtolower((string) preg_replace('/(?<!^)[A-Z]/', '-$0', $name));
     }
 
+    /** @internal */
     public static function report(ExitException $exception): int
     {
         if ($exception->getMessage() !== '') {
@@ -668,6 +705,8 @@ class Runner
 
     /**
      * Whether --quiet was given.
+     *
+     * @internal
      */
     public static function quiet(): bool
     {

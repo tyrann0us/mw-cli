@@ -13,6 +13,8 @@ use SMW\Store;
 
 /**
  * Runs Semantic MediaWiki queries for `mw smw`, and fails with their errors.
+ *
+ * @internal
  */
 final class SmwQuery
 {
