@@ -77,6 +77,10 @@ class FeatureContext implements Context
         if (preg_match('/^(PHP )?(Deprecated|Notice): .*/m', $output, $match)) {
             throw new RuntimeException("'$command' printed a PHP notice:\n$match[0]");
         }
+        // Checked here, so a scenario only has to check the code if the message doesn't show it.
+        if ($this->code === 0 && preg_match('/^Error: .*/m', $output, $match)) {
+            throw new RuntimeException("'$command' printed an error but exited with 0:\n$match[0]");
+        }
     }
 
     /**

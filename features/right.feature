@@ -18,11 +18,8 @@ Feature: List the rights of user groups
       """
       abusefilter-bypass-blocked-external-domains apihighlimits
       """
-    When I run "mw right list bot --format=count"
-    Then STDOUT should be like:
-      """
-      {id}
-      """
+    # The number of rights differs between MediaWiki versions.
+    When I run "test $(mw right list bot --format=count) = $(mw right list bot --format=ids | wc -w)"
     When I try "mw right list nope"
     Then the return code should be 1
     And STDERR should contain:

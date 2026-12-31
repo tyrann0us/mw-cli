@@ -109,9 +109,9 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: Can't save page 'MediaWiki:Foo.json': Invalid JSON
       """
-    When I try "mw page list --namespace=0 --format=count"
+    When I run "mw page list --namespace=0 --format=count"
     Then STDOUT should be:
       """
       1
@@ -426,7 +426,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: A page already exists at [[:Main Page]]
       """
     When I run "mw page get Help:Bar"
     Then STDOUT should be:
@@ -836,7 +836,7 @@ Feature: Read, edit and manage pages
       Error: The wiki is read-only: Upgrade.
       """
     When I run "echo x | mw page create Baz && mw page delete Baz --yes"
-    And I try "echo n | mw page undelete Foo Baz"
+    And I run "echo n | mw page undelete Foo Baz"
     Then STDERR should contain:
       """
       Restore 2 pages? [y/n]

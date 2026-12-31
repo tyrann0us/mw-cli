@@ -137,7 +137,7 @@ Feature: Export and import MediaWiki XML dumps
       Imported text
       """
     When I run "mw user create Alice && echo Protected text | mw page create Protected && mw page protect Protected --edit=sysop && mw export Protected --file=/tmp/protected.xml"
-    And I try "mw --user=Alice import /tmp/protected.xml"
+    And I run "mw --user=Alice import /tmp/protected.xml"
     Then STDERR should contain:
       """
       Warning: Page "Protected" was not imported because you are not allowed to edit it.
@@ -146,13 +146,13 @@ Feature: Export and import MediaWiki XML dumps
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: Namespace "(Main)" of the root page does not allow subpages.
       """
     When I try "mw import /tmp/missing.xml"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: Could not open import file
       """
     Given a file "/tmp/bad.xml" with:
       """
@@ -162,7 +162,7 @@ Feature: Export and import MediaWiki XML dumps
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: XML error at line 1: Extra content at the end of the document.
       """
 
   Scenario: Imported revisions keep a prefix unless --local-users is given
