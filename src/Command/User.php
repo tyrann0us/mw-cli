@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use ManualLogEntry;
 use MediaWiki\Auth\AuthManager;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\Deferred\DeferredUpdates;
@@ -1396,6 +1397,22 @@ class User extends Command
             }
         }
         return $groups;
+    }
+
+    /**
+     * A new log entry. MediaWiki 1.44 moved ManualLogEntry into MediaWiki\Logging and keeps the
+     * old global name only as a deprecated alias, while 1.43 has only the global name. The
+     * return type is in the docblock only, so nothing at runtime depends on the alias.
+     *
+     * @return ManualLogEntry
+     */
+    // phpcs:ignore Syde.Functions.ReturnTypeDeclaration.NoReturnType -- See the docblock.
+    private static function logEntry(string $type, string $action)
+    {
+        $namespaced = 'MediaWiki\\Logging\\ManualLogEntry';
+        /** @var class-string<ManualLogEntry> $class */
+        $class = class_exists($namespaced) ? $namespaced : 'ManualLogEntry';
+        return new $class($type, $action);
     }
 
     /**
