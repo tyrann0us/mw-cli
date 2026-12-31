@@ -89,6 +89,11 @@ Feature: Update MediaWiki
       """
       Success: MediaWiki is at the latest minor release.
       """
+    When I run "mw --path=/tmp/mw-cli-wiki core update --version=$(awk -F\' '/MW_VERSION/ {print $4}' /tmp/mw-cli-wiki/includes/Defines.php)"
+    Then STDOUT should contain:
+      """
+      Success: MediaWiki is up to date at version 1.
+      """
 
   Scenario: update puts the files back and leaves the wiki read-only if update.php fails
     When I run "mkdir /var/www/html/scenario/src/new/maintenance && echo '<?php exit(1);' > /var/www/html/scenario/src/new/maintenance/update.php && sh /var/www/html/scenario/pack.sh"

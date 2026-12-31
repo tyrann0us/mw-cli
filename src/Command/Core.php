@@ -338,6 +338,11 @@ class Core extends Command
             Runner::success('MediaWiki is at the latest minor release.');
             return;
         }
+        // A success, so that provisioning scripts can run it again.
+        if ($target === $current) {
+            Runner::success("MediaWiki is up to date at version $current.");
+            return;
+        }
         version_compare($target, $current, '>')
             || Runner::error("MediaWiki $target isn't newer than $current.");
         $keep = $this->cli->keep();
