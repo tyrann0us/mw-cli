@@ -106,19 +106,14 @@ final class DatabaseDump
      */
     private function mysqldump(array $tables, string $file): bool
     {
-        // --comments and --add-drop-table override an option file such as ~/.my.cnf, whose
-        // skip-comments or compact would drop the last line that import() looks for, or the
-        // DROP TABLE statements.
         $options = [
             '--single-transaction',
             '--no-tablespaces',
             '--default-character-set=binary',
-            '--comments',
-            '--add-drop-table',
         ];
         // MySQL 8's mysqldump reads column statistics, which MariaDB and older MySQL servers
         // don't have; MariaDB's mysqldump doesn't know the option.
-        $help = (string) shell_exec('mysqldump --help 2>/dev/null');
+        $help = (string) shell_exec('mysqldump --no-defaults --help 2>/dev/null');
         str_contains($help, 'column-statistics') && $options[] = '--column-statistics=0';
         $output = $file === '-' ? STDOUT : ['file', $file, 'w'];
         return $this->run([...$this->client('mysqldump', $options), ...$tables], [1 => $output]);
@@ -178,7 +173,10 @@ final class DatabaseDump
     /**
      * The client's command line with the connection options, as MediaWiki reads $wgDBserver:
      * "host:/path" names a socket, else a host with an optional port, an IPv6 address in
-     * brackets.
+     * brackets. No option file such as ~/.my.cnf is read: a password there would win over the
+     * wiki's in the environment, and skip-comments would drop the last line of a dump that
+     * import() looks for. --no-defaults only works as the first option; see run() for
+     * ~/.mylogin.cnf, which it doesn't cover.
      *
      * @param list<string> $options
      * @return list<string>
@@ -189,13 +187,16 @@ final class DatabaseDump
         $socket = str_contains($server, ':/') ? substr((string) strstr($server, ':/'), 1) : null;
         $server = $socket === null ? $server : (string) strstr($server, ':/', true);
         [$host, $port] = IPUtils::splitHostAndPort($server) ?: [$server, false];
+        // PHP's socket for localhost, as the clients' own default can be another one.
+        $server === 'localhost' && $socket ??= (string) ini_get('mysqli.default_socket');
         return array_values(array_filter([
             $binary,
+            '--no-defaults',
             ...$options,
             '--user=' . $this->setting('user', MainConfigNames::DBuser),
             "--host=$host",
             $port !== false ? "--port=$port" : '',
-            $socket !== null ? "--socket=$socket" : '',
+            (string) $socket !== '' ? "--socket=$socket" : '',
             (string) $this->setting('dbname', MainConfigNames::DBname),
         ]));
     }
@@ -219,7 +220,12 @@ final class DatabaseDump
     private function run(array $command, array $io): bool
     {
         $password = (string) $this->setting('password', MainConfigNames::DBpassword);
-        $env = ['MYSQL_PWD' => $password] + getenv();
+        // MySQL's clients, unlike MariaDB's, read ~/.mylogin.cnf even with --no-defaults, and a
+        // password there would win too. The variable names another file, here one that isn't there.
+        $env = [
+            'MYSQL_PWD' => $password,
+            'MYSQL_TEST_LOGIN_FILE' => '/nonexistent/mylogin.cnf',
+        ] + getenv();
         $pipes = [];
         $process = proc_open($command, $io + [2 => STDERR], $pipes, null, $env);
         return $process !== false && proc_close($process) === 0;

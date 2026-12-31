@@ -231,6 +231,22 @@ Feature: Query the wiki's database and show its tables, size and status
       1
       """
 
+  Scenario: Option files of the MySQL clients don't change exports and imports
+    Given a file "/tmp/mw-cli-home/.my.cnf" with:
+      """
+      [client]
+      password=wrong
+      [mysqldump]
+      skip-comments
+      skip-add-drop-table
+      """
+    When I run "HOME=/tmp/mw-cli-home mw db export /tmp/mw-cli-option-files.sql"
+    And I run "HOME=/tmp/mw-cli-home mw db import /tmp/mw-cli-option-files.sql --yes"
+    Then STDOUT should contain:
+      """
+      Success: Imported '/tmp/mw-cli-option-files.sql' into the database
+      """
+
   Scenario: Exports and imports that can't work are refused
     Given a file "/tmp/mw-cli-broken.sql" with:
       """
