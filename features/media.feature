@@ -59,7 +59,7 @@ Feature: Manage the wiki's files
     Then the return code should be 1
     And STDOUT should be:
       """
-      Warning: Unable to import file '/tmp/media/clear.png'. Reason: 'File:Pixel.png' already exists. Pass --overwrite to upload a new version.
+      Warning: Unable to import file '/tmp/media/clear.png'. Reason: 'File:Pixel.png' already exists. Use --overwrite to upload a new version.
       Error: No files imported (1 failed).
       """
     # MediaWiki names the archived version after the second, so a new version in the same second
@@ -82,13 +82,13 @@ Feature: Manage the wiki's files
     Then STDOUT should be:
       """
       Skipped importing file '/tmp/media/clear.png'. Reason: 'File:Pixel.png' already has this content.
-      Success: Imported 0 of 1 file (1 skipped).
+      Success: Imported 0 of 1 files (1 skipped).
       """
     When I run "mw media import /tmp/media/clear.png --skip-duplicates"
     Then STDOUT should be:
       """
       Skipped importing file '/tmp/media/clear.png'. Reason: Its content already exists as 'File:Pixel.png'.
-      Success: Imported 0 of 1 file (1 skipped).
+      Success: Imported 0 of 1 files (1 skipped).
       """
     When I run "mw media import /tmp/media/clear.png"
     Then STDOUT should contain:
@@ -198,7 +198,7 @@ Feature: Manage the wiki's files
     Then STDOUT should be:
       """
       Imported file '-' as 'File:Stdin.png'.
-      Success: Imported 1 of 1 file.
+      Success: Imported 1 of 1 files.
       """
     When I try "mw media import - 2>&1"
     Then the return code should be 1
@@ -211,7 +211,7 @@ Feature: Manage the wiki's files
     Then STDOUT should be:
       """
       Imported file 'http://localhost/images/served.png' as 'File:Served.png'.
-      Success: Imported 1 of 1 file.
+      Success: Imported 1 of 1 files.
       """
     # The wiki answers unknown paths itself, so a script stands in for a missing file.
     Given a file "/var/www/html/scenario/missing.php" with:
@@ -238,7 +238,7 @@ Feature: Manage the wiki's files
     Then STDOUT should be:
       """
       Skipped importing file 'http://localhost/scenario/moved.php'. Reason: Its content already exists as 'File:Served.png'.
-      Success: Imported 0 of 1 file (1 skipped).
+      Success: Imported 0 of 1 files (1 skipped).
       """
     Given a file "/var/www/html/scenario/loop.php" with:
       """
@@ -255,7 +255,7 @@ Feature: Manage the wiki's files
     Then the return code should be 1
     And STDOUT should be:
       """
-      Warning: Unable to import file 'http://localhost/images/served.png/'. Reason: Pass --title with a file name.
+      Warning: Unable to import file 'http://localhost/images/served.png/'. Reason: Use --title with a file name.
       Error: No files imported (1 failed).
       """
     When I try "mw media import - /tmp/media/red.png --title=Both.png 2>&1"
@@ -292,7 +292,7 @@ Feature: Manage the wiki's files
     Then STDOUT should be:
       """
       Imported file '-' as 'File:Remote.png'.
-      Success: Imported 1 of 1 file.
+      Success: Imported 1 of 1 files.
       """
 
   Scenario: A file is written to stdout or to a file
@@ -412,6 +412,11 @@ Feature: Manage the wiki's files
       """
 
   Scenario: Files get their metadata from their stored files again
+    When I run "mw media regenerate 2>&1"
+    Then STDOUT should be:
+      """
+      Warning: No files found.
+      """
     When I run "mw media import /tmp/media/red.png /tmp/media/clear.png"
     Given a file "/tmp/width.sql" with:
       """
@@ -448,7 +453,7 @@ Feature: Manage the wiki's files
     And STDERR should contain:
       """
       Warning: Skipped file 'File:Red.png': Test purge failure.
-      Error: Only regenerated 0 of 1 files.
+      Error: No files regenerated (1 failed).
       """
     When I run "find /var/www/html/images -name Clear.png -delete"
     And I try "mw media regenerate --yes"
@@ -460,7 +465,7 @@ Feature: Manage the wiki's files
     And STDERR should contain:
       """
       Warning: Skipped file 'File:Clear.png': its stored file is missing.
-      Error: Only regenerated 1 of 2 files.
+      Error: Only regenerated 1 of 2 files (1 failed).
       """
 
   Scenario: Deleting a file page deletes the file and its old versions

@@ -1308,7 +1308,7 @@ class Page extends Command
         }
         $total = count($titles);
         $count === $total
-            || Runner::error("Only purged $count of " . self::plural($total, 'page') . '.');
+            || Runner::error("Only purged $count of $total pages.");
     }
 
     /**
