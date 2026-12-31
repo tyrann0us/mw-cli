@@ -375,6 +375,26 @@ Feature: Read, edit and manage pages
       Success: Deleted page 'Main Page'.
       """
 
+  Scenario: A page with a long history is deleted at once
+    When I run "for text in a b c; do echo $text | mw page update Main_Page; done"
+    And I run "MW_CLI_TEST_DELETE_BATCH=1 mw page delete Main_Page --yes"
+    Then STDOUT should be:
+      """
+      Success: Deleted page 'Main Page'.
+      """
+    When I try "mw page get Main_Page"
+    Then the return code should be 1
+    When I run "mw log list --type=delete --page=Main_Page --field=action"
+    Then STDOUT should be:
+      """
+      delete
+      """
+    When I run "mw page undelete Main_Page --yes"
+    Then STDOUT should be:
+      """
+      Success: Restored page 'Main Page' (4 revisions).
+      """
+
   Scenario: Move a page with or without a redirect
     When I run "echo text | mw page create Foo"
     And I run "mw page move Foo Bar --reason=Rename"

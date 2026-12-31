@@ -997,23 +997,36 @@ class Page extends Command
         $factory = $this->services()->getDeletePageFactory();
         $dbw = $this->services()->getConnectionProvider()->getPrimaryDatabase();
         foreach ($titles as $i => $title) {
-            // Page and file go together, or neither does, as on the wiki: a file that can't be
-            // deleted brings back the page's rows. As on the wiki, the page's deferred updates
-            // (link tables, site stats, search index) and a deletion queued as a job for a long
-            // history still run.
-            $dbw->startAtomic(__METHOD__, $dbw::ATOMIC_CANCELABLE);
-            try {
-                $this->checkStatus(
-                    $factory->newDeletePage($title->toPageIdentity(), $performer)->deleteUnsafe($reason)
-                );
-                // A version whose stored file couldn't be moved is still deleted, with a warning.
-                $status = $files[$i]?->deleteFile($reason, $performer);
-                $status && $this->checkStatus($status);
-            } catch (ExitException $exception) {
-                $dbw->cancelAtomic(__METHOD__);
-                throw $exception;
+            $page = $title->toPageIdentity();
+            $status = null;
+            // Not in a job, which MediaWiki uses for a long history. It commits after each batch of
+            // revisions, so this can't be in an atomic section.
+            $files[$i] || $this->checkStatus($factory->newDeletePage($page, $performer)
+                ->forceImmediate(true)->deleteUnsafe($reason));
+            if ($files[$i]) {
+                // MediaWiki leaves revisions above this number to a job. That job would run after the
+                // file is gone, and would delete the page again if it was restored in the meantime.
+                // DeletePage can't be told to take all at once in an atomic section, and it reads
+                // the setting when it is created, so it is raised only for that.
+                $batch = $GLOBALS['wgDeleteRevisionsBatchSize'];
+                $GLOBALS['wgDeleteRevisionsBatchSize'] = 1_000_000_000;
+                $deletion = $factory->newDeletePage($page, $performer);
+                $GLOBALS['wgDeleteRevisionsBatchSize'] = $batch;
+                // Page and file go together, or neither does, as on the wiki: a file that can't be
+                // deleted brings back the page's rows. As on the wiki, the page's deferred updates
+                // (link tables, site stats, search index) still run then.
+                $dbw->startAtomic(__METHOD__, $dbw::ATOMIC_CANCELABLE);
+                try {
+                    $this->checkStatus($deletion->deleteUnsafe($reason));
+                    // A version whose stored file couldn't be moved is still deleted, with a warning.
+                    $status = $files[$i]->deleteFile($reason, $performer);
+                    $this->checkStatus($status);
+                } catch (ExitException $exception) {
+                    $dbw->cancelAtomic(__METHOD__);
+                    throw $exception;
+                }
+                $dbw->endAtomic(__METHOD__);
             }
-            $dbw->endAtomic(__METHOD__);
             $status?->isGood() === false && Runner::warning($this->statusText($status));
             $name = $title->getPrefixedText();
             Runner::success("Deleted page '$name'" . ($files[$i] ? ' and its file.' : '.'));

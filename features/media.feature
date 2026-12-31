@@ -485,12 +485,24 @@ Feature: Manage the wiki's files
       """
       Dot.png
       """
-    When I run "mw page delete File:Dot.png --yes --reason=Gone"
+    # At once, although the page has more revisions than MediaWiki deletes at a time.
+    When I run "echo a | mw page update File:Dot.png && echo b | mw page update File:Dot.png"
+    And I run "MW_CLI_TEST_DELETE_BATCH=1 mw page delete File:Dot.png --yes --reason=Gone"
     Then STDOUT should be:
       """
       Success: Deleted page 'File:Dot.png' and its file.
       """
-    When I run "mw media list --format=count"
+    When I try "mw page get File:Dot.png"
+    Then the return code should be 1
+    # No job is left that would delete the restored page again.
+    When I run "mw page undelete File:Dot.png --yes && mw job run"
+    And I run "mw page get File:Dot.png"
+    Then STDOUT should be:
+      """
+      b
+      """
+    When I run "mw page delete File:Dot.png --yes"
+    And I run "mw media list --format=count"
     Then STDOUT should be:
       """
       0

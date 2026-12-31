@@ -140,6 +140,8 @@ class Redirect extends Command
                 $still = $this->brokenFix($title, $target) !== null;
                 $still && $this->checkStatus($this->services()->getDeletePageFactory()
                     ->newDeletePage($title->toPageIdentity(), $performer)
+                    // Not in a job, which MediaWiki uses for a long history.
+                    ->forceImmediate(true)
                     ->deleteUnsafe("Broken redirect to '{$target->getPrefixedText()}'"));
                 $still && Runner::progress("$done.");
                 $fixed += (int) $still;
