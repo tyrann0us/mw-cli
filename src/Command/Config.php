@@ -160,6 +160,9 @@ class Config extends Command
         if ($anchor === null && isset($assocArgs['placement'])) {
             Runner::error('--placement needs --anchor.');
         }
+        // After, because the anchor is always a line the user names, often a setting that the new
+        // one builds on, and PHP runs LocalSettings.php from top to bottom. Another default would
+        // silently move lines in the settings of scripts that rely on this one.
         $placement = (string) ($assocArgs['placement'] ?? 'after');
         self::known([$placement], self::PLACEMENTS, 'placement');
         $settings = self::settings();
