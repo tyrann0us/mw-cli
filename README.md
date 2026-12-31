@@ -97,7 +97,7 @@ $ mw maint rebuildrecentchanges
 
 `mw help` lists all commands, and `mw help <command>` shows the options and examples of one. Lists take `--format=table|json|csv|yaml|count`, `--fields=` and `--field=`, and most take `--limit=`. Lists of things that have an ID, or a name without spaces such as a user group, also take `--format=ids`, which prints only those, separated by spaces.
 
-Edits are saved as the user given with `--user`, or as MediaWiki's "Maintenance script" user, so they show up in page history and recent changes like any other edit. `--quiet` hides success messages and warnings, except the warning that the signature of a MediaWiki release isn't checked.
+Edits are saved as the user given with `--user`, or as MediaWiki's "Maintenance script" user, so they show up in page history and recent changes like any other edit. If that user has the `bot` right, they are marked as bot edits. `--quiet` hides success messages and warnings, except the warning that the signature of a MediaWiki release isn't checked.
 
 ## Aliases and remote wikis
 

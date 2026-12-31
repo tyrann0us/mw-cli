@@ -17,6 +17,7 @@ use MediaWiki\Page\PageIdentity;
 use MediaWiki\Revision\RevisionAccessException;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Revision\SlotRecord;
+use MediaWiki\Storage\PageUpdater;
 use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MediaWiki\User\UserNameUtils;
@@ -348,6 +349,17 @@ abstract class Command
     }
 
     /**
+     * The updater for an edit. Every command gets it here, so that edits by a user with the bot
+     * right are marked as bot edits in recent changes. MediaWiki itself marks only that user's log
+     * entries, e.g. for moves, deletions and uploads.
+     */
+    protected function pageUpdater(PageIdentity $page, User $performer): PageUpdater
+    {
+        return $this->services()->getPageUpdaterFactory()->newPageUpdater($page, $performer)
+            ->setFlags($performer->isAllowed('bot') ? EDIT_FORCE_BOT : 0);
+    }
+
+    /**
      * Saves the content, or returns null if the text didn't change. With $baseRevision, the
      * revision the new content was made from, an edit saved since then ends the command.
      */
@@ -360,7 +372,7 @@ abstract class Command
         ?int $baseRevision = null
     ): ?RevisionRecord {
 
-        $updater = $this->services()->getPageUpdaterFactory()->newPageUpdater($page, $performer);
+        $updater = $this->pageUpdater($page, $performer);
         $baseRevision !== null && $updater->hasEditConflict($baseRevision)
             && $this->checkStatus(StatusValue::newFatal('edit-conflict'));
         $updater->setContent(SlotRecord::MAIN, $content);

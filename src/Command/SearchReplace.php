@@ -237,7 +237,7 @@ class SearchReplace extends Command
         [$page, $name, $revisionId, $content, $count] = $change;
         // A new WikiPage, so the conflict check reads the current revision, not the one cached
         // in changes().
-        $updater = $this->services()->getPageUpdaterFactory()->newPageUpdater(
+        $updater = $this->pageUpdater(
             $this->services()->getWikiPageFactory()->newFromTitle($page),
             $performer
         );

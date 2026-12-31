@@ -79,7 +79,8 @@ Feature: Export and import translations of the Translate extension
       """
       Error: The wiki is read-only: Maintenance.
       """
-    When I try "MW_CLI_TEST_TRANSLATE=1 MW_CLI_TEST_REFUSE_EDIT=Search/de mw --user=Admin translate import /tmp/de.po --summary=Offline"
+    When I run "mw user add-group Admin bot"
+    And I try "MW_CLI_TEST_TRANSLATE=1 MW_CLI_TEST_REFUSE_EDIT=Search/de mw --user=Admin translate import /tmp/de.po --summary=Offline"
     Then the return code should be 1
     And STDOUT should be like:
       """
@@ -92,6 +93,11 @@ Feature: Export and import translations of the Translate extension
     And STDERR should contain:
       """
       Error: Imported 1 translation, failed to save 1.
+      """
+    When I run "mw maint sql --query='SELECT rc_title FROM recentchanges WHERE rc_bot = 1'"
+    Then STDOUT should contain:
+      """
+      [rc_title] => Mainpage/de
       """
     When I run "MW_CLI_TEST_TRANSLATE=1 mw translate import - < /tmp/de.po"
     Then STDOUT should be like:

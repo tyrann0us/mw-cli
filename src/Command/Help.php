@@ -30,7 +30,8 @@ class Help extends Command
               Run the command on a remote host over SSH.
 
           --user=<user>
-              Name or ID of the user that runs the command and makes its edits.
+              Name or ID of the user that runs the command and makes its edits. They are marked as
+              bot edits if the user has the bot right.
 
           --quiet
               Suppress success and warning messages, except the warning that the signature of a
