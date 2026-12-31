@@ -400,10 +400,10 @@ class Core extends Command
             ...($skipDb ? [] : $this->backupProblems()),
             ...$this->readOnlyProblems(),
         ];
-        foreach ($problems as $problem) {
-            Runner::warning($problem);
-        }
-        $problems === [] || Runner::error("MediaWiki can't be updated to $target.");
+        // In the error, one per line, as --quiet hides warnings.
+        $problems === [] || Runner::error(
+            implode("\n", ["MediaWiki can't be updated to $target.", ...$problems])
+        );
         if (!empty($assocArgs['dry-run'])) {
             Runner::success("MediaWiki can be updated from $current to $target.");
             return null;
@@ -829,7 +829,8 @@ class Core extends Command
             $updating = true;
             $this->maintenance(['update', '--quick', '--skip-external-dependencies']);
         } catch (Throwable $exception) {
-            $exception->getMessage() === '' || Runner::warning($exception->getMessage());
+            // In the error, as --quiet hides warnings. Only a script that failed has no message.
+            $why = rtrim($exception->getMessage(), '.') ?: 'update.php failed';
             // Before the files are put back, so nobody edits meanwhile.
             $updating && self::switchReadOnly($readOnly, $reason);
             $failed = self::restore($wiki, "$backup/files", $added, $saved);
@@ -843,7 +844,7 @@ class Core extends Command
             };
             $state = self::readOnlyState($readOnly->isActive(), $keep);
             $where = is_dir($backup) ? " $name is in '$backup'." : '';
-            Runner::error("Can't update MediaWiki to $target. $files$state$where");
+            Runner::error("Can't update MediaWiki to $target. $why. $files$state$where");
         } finally {
             self::restoreSignals($previous);
         }
