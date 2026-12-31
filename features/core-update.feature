@@ -87,7 +87,7 @@ Feature: Update MediaWiki
     When I run "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update"
     Then STDOUT should be:
       """
-      Success: MediaWiki is at the latest version.
+      Success: MediaWiki is at the latest minor release.
       """
 
   Scenario: update puts the files back and leaves the wiki read-only if update.php fails
