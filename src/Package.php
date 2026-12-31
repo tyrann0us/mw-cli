@@ -140,8 +140,9 @@ final class Package
                 && array_key_exists($name, $required)
                 && is_file("$dir/composer.lock");
             $lock = $reinstall ? (string) file_get_contents("$dir/composer.lock") : null;
-            $reinstall && self::runComposer($dir, ['remove', '--', $name]);
-            self::runComposer($dir, ['require', '--', $requirement]);
+            $task = "install package '$name'";
+            $reinstall && self::runComposer($dir, ['remove', '--', $name], $task);
+            self::runComposer($dir, ['require', '--', $requirement], $task);
         } catch (ExitException $exception) {
             self::rollBack($dir, $manifest, $lock);
             throw $exception;
@@ -172,39 +173,62 @@ final class Package
         }
         file_put_contents("$dir/composer.lock", $lock);
         try {
-            self::runComposer($dir, ['install']);
-        } catch (ExitException) {
-            Runner::warning("Couldn't restore the installed packages.");
+            self::runComposer($dir, ['install'], 'restore the installed packages');
+        } catch (ExitException $exception) {
+            Runner::warning($exception->getMessage());
         }
     }
 
     public static function uninstall(string $dir, string $name): void
     {
         $name = self::installedName($dir, $name);
-        self::runComposer($dir, ['remove', '--', $name]);
+        self::runComposer($dir, ['remove', '--', $name], "uninstall package '$name'");
         self::pruneSource("$dir/composer.json", $name);
         self::pruneExtracts($dir, $name);
     }
 
     /**
-     * Updates the packages named, or all of them, within their version constraints.
+     * Updates the packages named, or all of them, within their version constraints. Returns the
+     * lower-case names of those that changed, dependencies included: Composer also exits with 0
+     * if there was nothing to update.
      *
      * @param list<string> $names
+     * @return list<string>
      */
-    public static function update(string $dir, array $names): void
+    public static function update(string $dir, array $names): array
     {
         if (!self::required("$dir/composer.json")) {
             Runner::error('No packages are installed.');
         }
         $names = array_map(static fn (string $name): string => self::installedName($dir, $name), $names);
-        self::runComposer($dir, ['update', '--', ...$names]);
+        $what = count($names) === 1 ? "package '$names[0]'" : 'the packages';
+        $before = self::states($dir);
+        self::runComposer($dir, ['update', '--', ...$names], "update $what");
+        return array_keys(array_diff_assoc(self::states($dir), $before));
+    }
+
+    /**
+     * What Composer recorded of each installed package, with its version and commit, by
+     * lower-case name.
+     *
+     * @return array<string,string>
+     */
+    private static function states(string $dir): array
+    {
+        $states = [];
+        $data = self::readJson("$dir/vendor/composer/installed.json");
+        foreach ((array) ($data['packages'] ?? []) as $pkg) {
+            $name = is_array($pkg) ? self::text($pkg['name'] ?? null) : '';
+            $states[strtolower($name)] = (string) json_encode($pkg);
+        }
+        return $states;
     }
 
     private static function installedName(string $dir, string $name): string
     {
         $name = strtolower($name);
         if (!array_key_exists($name, self::required("$dir/composer.json"))) {
-            Runner::error("Package '$name' is not installed.");
+            Runner::error("Package '$name' isn't installed.");
         }
         return $name;
     }
@@ -285,7 +309,7 @@ final class Package
         $args = ['outdated', '--direct', '--minor-only', '--format=json'];
         $data = json_decode(self::composerOutput($dir, $args) ?? '', true);
         if (!is_array($data) || !is_array($data['installed'] ?? null)) {
-            Runner::warning("Couldn't check for updates.");
+            Runner::warning("Can't check for updates.");
             return null;
         }
         $out = [];
@@ -531,12 +555,13 @@ final class Package
 
     /**
      * @param list<string> $args
+     * @param string $task What it's for, for the error, such as "install package 'a/b'".
      */
-    private static function runComposer(string $dir, array $args): void
+    private static function runComposer(string $dir, array $args, string $task): void
     {
         passthru(self::composerCommand($dir, $args), $code);
         if ($code !== 0) {
-            Runner::error("composer exited with code $code.");
+            Runner::error("Can't $task: Composer exited with code $code.");
         }
     }
 

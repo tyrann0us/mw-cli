@@ -97,7 +97,7 @@ Feature: Command packages and extension commands
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Package 'acme/mw-cli-hello' is not installed.
+      Error: Package 'acme/mw-cli-hello' isn't installed.
       """
     When I try "HOME=/tmp/pkg-home mw cli package install invalid-pkg-name"
     Then the return code should be 1
@@ -129,7 +129,7 @@ Feature: Command packages and extension commands
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: composer exited with code
+      Error: Can't install package 'acme/mw-cli-broken': Composer exited with code
       """
     When I run "HOME=/tmp/pkg-home mw cli package install /tmp/hello-pkg"
     Then STDOUT should contain:
@@ -208,7 +208,7 @@ Feature: Command packages and extension commands
     Then the return code should be 1
     And STDERR should contain:
       """
-      Warning: Couldn't restore the installed packages.
+      Warning: Can't restore the installed packages: Composer exited with code
       """
 
   Scenario: Package commands show up in the help, unless they are skipped
@@ -408,7 +408,7 @@ Feature: Command packages and extension commands
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Package 'acme/missing' is not installed.
+      Error: Package 'acme/missing' isn't installed.
       """
     When I run "HOME=/tmp/info-home mw cli package is-installed acme/mw-cli-info"
     Then the return code should be 0
@@ -427,18 +427,18 @@ Feature: Command packages and extension commands
     When I run "HOME=/tmp/info-home mw cli package update acme/mw-cli-info"
     Then STDOUT should contain:
       """
-      Success: Updated package 'acme/mw-cli-info'.
+      Success: Package 'acme/mw-cli-info' is up to date.
       """
     When I run "HOME=/tmp/info-home mw cli package update"
     Then STDOUT should contain:
       """
-      Success: Updated all packages.
+      Success: All packages are up to date.
       """
     When I try "HOME=/tmp/info-home mw cli package update acme/missing"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Package 'acme/missing' is not installed.
+      Error: Package 'acme/missing' isn't installed.
       """
     When I run "MW_CLI_PACKAGES_DIR=/tmp/env-packages/ mw cli package path"
     Then STDOUT should be:
@@ -465,13 +465,13 @@ Feature: Command packages and extension commands
     And I run "PATH=/tmp/failing-bin:$PATH HOME=/tmp/info-home mw cli package list --fields=name,update"
     Then STDERR should contain:
       """
-      Warning: Couldn't check for updates.
+      Warning: Can't check for updates.
       """
     When I try "PATH=/tmp/failing-bin:$PATH HOME=/tmp/info-home mw cli package install acme/mw-cli-other"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: composer exited with code 1.
+      Error: Can't install package 'acme/mw-cli-other': Composer exited with code 1.
       """
 
   Scenario: Install command packages from git repositories
@@ -562,11 +562,21 @@ Feature: Command packages and extension commands
       """
       available
       """
-    When I run "HOME=/tmp/git-home mw cli package update"
-    And I run "HOME=/tmp/git-home mw git-version"
+    When I run "HOME=/tmp/git-home mw cli package update acme/MW-CLI-Git"
+    Then STDOUT should contain:
+      """
+      Success: Updated package 'acme/MW-CLI-Git'.
+      """
+    When I run "HOME=/tmp/git-home mw git-version"
     Then STDOUT should be:
       """
       two
+      """
+    When I run "git -C /tmp/git-src -c user.name=Test -c user.email=test@example.org commit -q --allow-empty -m empty"
+    And I run "HOME=/tmp/git-home mw cli package update"
+    Then STDOUT should contain:
+      """
+      Success: Updated all packages.
       """
     When I run "HOME=/tmp/git-home mw cli package install acme/mw-cli-git"
     Then STDOUT should contain:

@@ -377,12 +377,14 @@ class Cli extends Command
      */
     public function packageUpdate(array $args, array $assocArgs): void
     {
-        PackageManager::update($this->cli->packagesDir(), array_values($args));
+        $updated = PackageManager::update($this->cli->packagesDir(), array_values($args));
         if (!$args) {
-            Runner::success('Updated all packages.');
+            Runner::success($updated ? 'Updated all packages.' : 'All packages are up to date.');
         }
         foreach ($args as $name) {
-            Runner::success("Updated package '$name'.");
+            Runner::success(in_array(strtolower($name), $updated, true)
+                ? "Updated package '$name'."
+                : "Package '$name' is up to date.");
         }
     }
 
