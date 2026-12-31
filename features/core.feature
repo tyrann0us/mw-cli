@@ -363,13 +363,13 @@ Feature: Maintain the MediaWiki installation
       """
 
     Examples:
-      | case     | error                                                                                                  |
-      | down     | Error: Can't look up the MediaWiki releases: Can't download it: can't connect to localhost.           |
-      | empty    | Error: Can't read the MediaWiki releases from mediawiki.org.                                           |
-      | insecure | Error: Can't download MediaWiki 1.43.99: Can't download it: it redirects to 'http://localhost/', which isn't secure. |
-      | loop     | Error: Can't download MediaWiki 1.43.99: Can't download it: it redirects too often, or nowhere.        |
-      | gone     | Error: Can't download MediaWiki 1.43.99: Can't download it: the server answered with HTTP status 404.  |
-      | short    | Error: Can't download MediaWiki 1.43.99: Can't download it: the connection ended early.                |
+      | case     | error                                                                                             |
+      | down     | Error: Can't look up the MediaWiki releases: can't connect to localhost.                          |
+      | empty    | Error: Can't read the MediaWiki releases from mediawiki.org.                                      |
+      | insecure | Error: Can't download MediaWiki 1.43.99: it redirects to 'http://localhost/', which isn't secure. |
+      | loop     | Error: Can't download MediaWiki 1.43.99: it redirects too often, or nowhere.        |
+      | gone     | Error: Can't download MediaWiki 1.43.99: the server answered with HTTP status 404.  |
+      | short    | Error: Can't download MediaWiki 1.43.99: the connection ended early.                |
 
   Scenario: A redirect to the release is followed
     When I run "sh /mw-cli/tests/docker/test-download redirect --path=/tmp/mw-cli-download core download"

@@ -277,7 +277,7 @@ Feature: Manage the wiki's files
     Then the return code should be 1
     And STDOUT should contain:
       """
-      Reason: The file is larger than 10 bytes.
+      Reason: Can't download it: it is larger than 10 bytes.
       """
     When I try "cat /tmp/media/red.png | MW_CLI_TEST_MAX_UPLOAD=10 mw media import - --title=Big.png 2>&1"
     Then the return code should be 1

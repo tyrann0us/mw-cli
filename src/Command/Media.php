@@ -641,7 +641,8 @@ class Media extends Command
         $options += $proxy ? ['proxy' => $proxy] : [];
         $max = (int) UploadBase::getMaxUploadSize('url');
         $download = new Download($this->services()->getHttpRequestFactory(), $this->statusText(...));
-        return $download->toFile($url, $path, $options, $max);
+        $failed = $download->toFile($url, $path, $options, $max);
+        return $failed === null ? null : "Can't download it: $failed";
     }
 
     /**

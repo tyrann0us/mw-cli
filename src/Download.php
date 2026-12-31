@@ -31,7 +31,7 @@ final class Download
 
     /**
      * Downloads the URL into the file, if it isn't larger than $max bytes. Returns why the
-     * download failed, if it did.
+     * download failed, if it did, to go after "Can't download it: ".
      *
      * @param array<string,mixed> $options For MediaWiki's client, such as timeout and proxy.
      */
@@ -94,14 +94,14 @@ final class Download
         // An HTTP error comes first: the body of an error page isn't the file.
         return match (true) {
             $insecure !== null
-                => "Can't download it: it redirects to '$insecure', which isn't secure.",
-            $code < 400 && $written > $max => "The file is larger than $max bytes.",
-            $code < 400 && $short => "Can't copy it to a temporary file.",
+                => "it redirects to '$insecure', which isn't secure.",
+            $code < 400 && $written > $max => "it is larger than $max bytes.",
+            $code < 400 && $short => "can't copy it to a temporary file.",
             // MediaWiki counts a redirect as a success, but its body isn't the file.
-            $code >= 300 && $code < 400 => "Can't download it: it redirects too often, or nowhere.",
+            $code >= 300 && $code < 400 => "it redirects too often, or nowhere.",
             $status->isOK() => null,
             // A failed connection brings a second error, a meaningless "0 Error" status.
-            default => "Can't download it: " . rtrim(($this->statusText ?? 'strval')(
+            default => rtrim(($this->statusText ?? 'strval')(
                 StatusValue::newFatal($status->getMessages()[0])
             ), '.') . '.',
         };
@@ -124,13 +124,13 @@ final class Download
         ]);
         for ($hops = 0; $hops <= 5; $hops++) {
             if (!str_starts_with($url, 'https://')) {
-                return "Can't download it: it redirects to '$url', which isn't secure.";
+                return "it redirects to '$url', which isn't secure.";
             }
             // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Reported below.
             $in = @fopen($url, 'rb', false, $context);
             if ($in === false) {
                 $host = (string) parse_url($url, PHP_URL_HOST);
-                return "Can't download it: can't connect to $host.";
+                return "can't connect to $host.";
             }
             $headers = stream_get_meta_data($in)['wrapper_data'] ?? [];
             $headers = is_array($headers) ? $headers : [];
@@ -148,7 +148,7 @@ final class Download
             fclose($in);
             $url = $next;
         }
-        return "Can't download it: it redirects too often, or nowhere.";
+        return "it redirects too often, or nowhere.";
     }
 
     /**
@@ -165,11 +165,11 @@ final class Download
         fclose($in);
         $out && fclose($out);
         return match (true) {
-            $out === false => "Can't download it: the server answered with HTTP status $code.",
-            $copied === false => "Can't copy it to a temporary file.",
+            $out === false => "the server answered with HTTP status $code.",
+            $copied === false => "can't copy it to a temporary file.",
             $length !== null && $copied < $length
-                => "Can't download it: the connection ended early.",
-            default => $copied > $max ? "The file is larger than $max bytes." : null,
+                => "the connection ended early.",
+            default => $copied > $max ? "it is larger than $max bytes." : null,
         };
     }
 

@@ -82,7 +82,7 @@ Feature: List extensions
     When I run "mw extension list --field=name"
     Then STDERR should contain:
       """
-      Warning: Invalid '/var/www/html/extensions/TestBroken/extension.json'.
+      Warning: Skipped '/var/www/html/extensions/TestBroken/extension.json': it isn't valid JSON.
       """
     And STDOUT should not contain:
       """
@@ -123,12 +123,13 @@ Feature: List extensions
     When I run "mw extension activate MwCliTestNeedy MwCliTestNeeded"
     Then STDOUT should be:
       """
-      Success: Activated extension 'MwCliTestNeedy'.
-      Success: Activated extension 'MwCliTestNeeded'.
+      Activated extension 'MwCliTestNeedy'.
+      Activated extension 'MwCliTestNeeded'.
+      Success: Activated 2 of 2 extensions.
       """
     And STDERR should contain:
       """
-      Warning: Extension 'MwCliTestNeeded' may need database changes: run 'mw core update-db'.
+      Warning: Extension 'MwCliTestNeeded' may need database changes: run `mw core update-db`.
       """
     When I run "grep -c '^wfLoadExtension( .MwCliTestNeed' /var/www/html/LocalSettings.php"
     Then STDOUT should be:
@@ -140,11 +141,19 @@ Feature: List extensions
       """
       Warning: Extension 'MwCliTestNeeded' is already active.
       """
+    And STDOUT should be:
+      """
+      """
+    When I run "mw extension activate MwCliTestNeeded MwCliTestNeedy"
+    Then STDOUT should be:
+      """
+      Success: Activated 0 of 2 extensions.
+      """
     When I try "mw extension deactivate MwCliTestNeeded"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'MwCliTestNeedy' requires 'MwCliTestNeeded'. Deactivate it first.
+      Error: 'MwCliTestNeedy' requires 'MwCliTestNeeded'. Deactivate 'MwCliTestNeedy' first.
       """
     # A copy with the same name in its manifest isn't what MediaWiki loaded.
     When I run "mw extension deactivate MwCliTestNeededCopy"
@@ -181,11 +190,12 @@ Feature: List extensions
     And I try "mw extension deactivate MwCliTestNeedy"
     Then the return code should be 1
     When I run "head -n -1 /var/www/html/LocalSettings.php > /tmp/mw-cli-ls.php && cat /tmp/mw-cli-ls.php > /var/www/html/LocalSettings.php"
-    When I run "mw extension deactivate MwCliTestNeedy MwCliTestNeeded"
+    When I run "mw extension deactivate MwCliTestNeedy MwCliTestNeeded MwCliTestNeededCopy"
     Then STDOUT should be:
       """
-      Success: Deactivated extension 'MwCliTestNeedy'.
-      Success: Deactivated extension 'MwCliTestNeeded'.
+      Deactivated extension 'MwCliTestNeedy'.
+      Deactivated extension 'MwCliTestNeeded'.
+      Success: Deactivated 2 of 3 extensions.
       """
     When I run "grep -c MwCliTestNeed /var/www/html/LocalSettings.php || true"
     Then STDOUT should be:
@@ -267,7 +277,7 @@ Feature: List extensions
     When I run "mw skin activate --all"
     Then STDOUT should be:
       """
-      Success: All skins are active already.
+      Success: All skins are already active.
       """
     When I run "mw skin deactivate MwCliTestSkin"
     Then STDOUT should be:

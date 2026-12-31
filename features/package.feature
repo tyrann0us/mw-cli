@@ -796,7 +796,7 @@ Feature: Command packages and extension commands
       """
 
     Examples:
-      | case     | scheme | error                                                                                                                                             |
-      | ok       | HTTPS  | No valid package name in 'HTTPS://localhost:18443/package.zip'.                                                                                   |
-      | redirect | https  | No valid package name in 'https://localhost:18443/package.zip'.                                                                                   |
-      | insecure | https  | Can't download 'https://localhost:18443/package.zip': Can't download it: it redirects to 'http://localhost/', which isn't secure. |
+      | case     | scheme | error                                                                                                          |
+      | ok       | HTTPS  | No valid package name in 'HTTPS://localhost:18443/package.zip'.                                                |
+      | redirect | https  | No valid package name in 'https://localhost:18443/package.zip'.                                                |
+      | insecure | https  | Can't download 'https://localhost:18443/package.zip': it redirects to 'http://localhost/', which isn't secure. |
