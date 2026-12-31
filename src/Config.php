@@ -73,7 +73,7 @@ class Config
 
     /**
      * Applies config, then the alias section, then CLI flags. An alias with "ssh" points to
-     * another host, so its path and user become remote-path and remote-user for that host.
+     * another host, so its other keys become remote-path, remote-user and so on for that host.
      *
      * @param array<string,mixed> $config
      * @param string|null $alias
@@ -99,7 +99,8 @@ class Config
 
     /**
      * The alias section's global flags. With "ssh", path and user become remote-path and
-     * remote-user.
+     * remote-user. quiet and skip-packages, which also count here, are copied to remote-quiet and
+     * remote-skip-packages, as the strings true or false.
      *
      * @param array<string,mixed> $config
      * @return array<string,mixed>
@@ -119,6 +120,11 @@ class Config
             if (isset($section[$key])) {
                 $remote["remote-$key"] = $section[$key];
                 unset($section[$key]);
+            }
+        }
+        foreach (['quiet', 'skip-packages'] as $key) {
+            if (isset($section[$key])) {
+                $remote["remote-$key"] = self::normalize($key, $section[$key]) ? 'true' : 'false';
             }
         }
         return $remote + $section;

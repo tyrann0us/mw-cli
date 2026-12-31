@@ -774,3 +774,29 @@ Feature: Command packages and extension commands
     When I run "HOME=/tmp/zip-home mw cli package uninstall acme/mw-cli-zip"
     And I try "ls /tmp/zip-home/.mw/packages/local/acme | grep -q mw-cli-zip"
     Then the return code should be 1
+
+  # tests/docker/test-download serves a package without a name, so an error about the name shows
+  # that it was downloaded and unpacked. What stays in the packages directory is only its manifest.
+  Scenario Outline: A .zip URL is downloaded over https only, also after a redirect
+    When I run "rm -rf /tmp/zip-https"
+    And I try "MW_CLI_PACKAGES_DIR=/tmp/zip-https sh /mw-cli/tests/docker/test-download <case> cli package install <scheme>://localhost:18443/package.zip"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: <error>
+      """
+    When I run "ls -A /tmp/zip-https /tmp/zip-https/local"
+    Then STDOUT should be:
+      """
+      /tmp/zip-https:
+      composer.json
+      local
+
+      /tmp/zip-https/local:
+      """
+
+    Examples:
+      | case     | scheme | error                                                                                                                                             |
+      | ok       | HTTPS  | No valid package name in 'HTTPS://localhost:18443/package.zip'.                                                                                   |
+      | redirect | https  | No valid package name in 'https://localhost:18443/package.zip'.                                                                                   |
+      | insecure | https  | Can't download 'https://localhost:18443/package.zip': Can't download it: it redirects to 'http://localhost/', which isn't secure. |

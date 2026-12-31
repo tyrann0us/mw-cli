@@ -377,6 +377,26 @@ Feature: Run mw, get help and use global flags
       Success: MW-CLI is at the latest version.
       """
 
+  Scenario Outline: A Phar that doesn't run isn't installed
+    When I try "sh /mw-cli/tests/docker/test-update <case>"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      , so it wasn't installed. `mw cli version` ended with exit code <code> and this output:
+      <output>
+      """
+    And STDOUT should contain:
+      """
+      MW-CLI 1.0.0
+      1.0.1.phar
+      mw.phar
+      """
+
+    Examples:
+      | case   | code | output             |
+      | broken | 3    | Needs a newer PHP. |
+      | other  | 0    | MW-CLI 1.0.2       |
+
   Scenario Outline: Fail a Phar update with a clear error
     When I try "sh /mw-cli/tests/docker/test-update <case>"
     Then the return code should be 1

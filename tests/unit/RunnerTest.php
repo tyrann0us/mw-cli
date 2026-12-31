@@ -295,6 +295,29 @@ class RunnerTest extends TestCase
         );
     }
 
+    public function testSshAliasForwardsQuietAndSkipPackages(): void
+    {
+        // A quiet outside the alias is for local runs, as path is.
+        file_put_contents(
+            "$this->dir/project/mw.ini",
+            "quiet = true\n[@prod]\nssh = wiki.example.org\nquiet = yes\nskip-packages = false\n"
+                . "[@loud]\nssh = wiki.example.org\n"
+        );
+        $remote = [
+            "'mw' '--skip-packages=false' '--quiet=true' 'cli' 'version'" => ['@prod'],
+            "'mw' '--skip-packages=false' '--no-quiet' 'cli' 'version'" => ['@prod', '--no-quiet'],
+            "'mw' '--quiet=true' '--skip-packages' 'cli' 'version'" => ['@prod', '--skip-packages'],
+            "'mw' 'cli' 'version'" => ['@loud'],
+        ];
+        foreach ($remote as $command => $argv) {
+            $cli = new Runner([...$argv, 'cli', 'version'], "$this->dir/project", null);
+            $this->assertStringEndsWith(
+                ' ' . escapeshellarg($command),
+                (string) $cli->sshCommand(false)
+            );
+        }
+    }
+
     public function testSshOnATerminalHidesTheClosedNotice(): void
     {
         $cli = new Runner(['cli', 'version', '--ssh=wiki.example.org:2222/w'], $this->dir, null);

@@ -184,8 +184,14 @@ class Runner
             ...preg_grep('/^--ssh(=|$)/', $own, PREG_GREP_INVERT) ?: [],
             ...array_slice($this->tokens, $end),
         ];
-        foreach (['path' => $path, 'user' => $this->flag('remote-user')] as $key => $value) {
-            if ($value !== null && !preg_grep("/^--$key(=|$)/", $own)) {
+        $alias = [
+            'path' => $path,
+            'user' => $this->flag('remote-user'),
+            'quiet' => $this->flag('remote-quiet'),
+            'skip-packages' => $this->flag('remote-skip-packages'),
+        ];
+        foreach ($alias as $key => $value) {
+            if ($value !== null && !preg_grep("/^--(no-)?$key(=|$)/", $own)) {
                 array_unshift($forward, "--$key=$value");
             }
         }
@@ -376,8 +382,8 @@ class Runner
     }
 
     /**
-     * A global flag. Config::resolve() made sure path, ssh, user and their remote- forms
-     * are strings.
+     * A global flag. Config::resolve() made sure path, ssh, user and the remote- forms are
+     * strings.
      */
     public function flag(string $key): ?string
     {
