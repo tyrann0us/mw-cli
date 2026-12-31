@@ -91,7 +91,7 @@ class Page extends Command
      * : Page title.
      *
      * [--limit=<n>]
-     * : How many revisions to list. Default: 50.
+     * : How many revisions to list. Default: 50, or all for --format=count.
      *
      * [--format=<format>]
      * : table, json, csv, yaml, ids or count.
@@ -115,15 +115,14 @@ class Page extends Command
     {
         $title = $this->existing($args)[0];
         $dbr = $this->services()->getConnectionProvider()->getReplicaDatabase();
-        $result = $this->services()->getRevisionStore()->newSelectQueryBuilder($dbr)
+        $query = $this->services()->getRevisionStore()->newSelectQueryBuilder($dbr)
             ->joinComment()
             ->where(['rev_page' => $title->getArticleID()])
             ->orderBy(['rev_timestamp', 'rev_id'], 'DESC')
-            ->limit($this->limit($assocArgs) ?? 50)
-            ->caller(__METHOD__)
-            ->fetchResultSet();
+            ->caller(__METHOD__);
+        $count = $this->limitLatest($query, $assocArgs);
         $rows = [];
-        foreach ($result as $row) {
+        foreach ($query->fetchResultSet() as $row) {
             /** @var stdClass $row */
             $hidden = (int) $row->rev_deleted;
             $rows[] = [
@@ -138,7 +137,7 @@ class Page extends Command
                 'parent' => (int) $row->rev_parent_id ?: null,
             ];
         }
-        Formatter::items($rows, $assocArgs, ['id', 'timestamp', 'user', 'size', 'comment']);
+        Formatter::items($rows, $assocArgs, ['id', 'timestamp', 'user', 'size', 'comment'], $count);
     }
 
     /**

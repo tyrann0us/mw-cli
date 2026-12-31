@@ -914,6 +914,61 @@ Feature: Read, edit and manage pages
       +four
       """
 
+  Scenario: The latest entries are counted beyond the 50 that are listed
+    Given a file "/tmp/edits.php" with:
+      """
+      $services = MediaWiki\MediaWikiServices::getInstance();
+      $page = $services->getTitleFactory()->newFromText('Many');
+      $user = MediaWiki\User\User::newSystemUser('Maintenance script', ['steal' => true]);
+      foreach (range(1, 52) as $number) {
+          $updater = $services->getPageUpdaterFactory()->newPageUpdater($page, $user);
+          $updater->setContent('main', new MediaWiki\Content\WikitextContent("Edit $number"));
+          $updater->saveRevision(MediaWiki\CommentStore\CommentStoreComment::newUnsavedComment('Edit'));
+          $log = new ManualLogEntry('patrol', 'patrol');
+          $log->setPerformer($user);
+          $log->setTarget($page);
+          $log->setParameters(['4::curid' => 1, '5::previd' => 0, '6::auto' => 0]);
+          $log->insert();
+      }
+      """
+    When I run "mw eval - < /tmp/edits.php"
+    And I run "mw page history Many --format=count"
+    Then STDOUT should be:
+      """
+      52
+      """
+    When I run "mw page history Many --format=count --fields=id"
+    Then STDOUT should be:
+      """
+      52
+      """
+    When I run "mw page history Many --format=count --limit=51"
+    Then STDOUT should be:
+      """
+      51
+      """
+    When I run "mw log list --type=patrol --format=count"
+    Then STDOUT should be:
+      """
+      52
+      """
+    When I run "mw recent-changes --type=edit --by='Maintenance script' --format=count"
+    Then STDOUT should be:
+      """
+      51
+      """
+    When I run "mw page history Many --field=id | wc -l"
+    Then STDOUT should be:
+      """
+      50
+      """
+    When I try "mw page history Many --format=count --fields=bogus"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid field: bogus.
+      """
+
   Scenario: History and revisions check their input and hide what was hidden
     Given a wiki
     When I try "mw page history Nope"

@@ -43,7 +43,7 @@ class Log extends Command
      * : Only entries about this page or user page, e.g. 'User:Alice'.
      *
      * [--limit=<n>]
-     * : How many entries to list. Default: 50.
+     * : How many entries to list. Default: 50, or all for --format=count.
      *
      * [--format=<format>]
      * : table, json, csv, yaml, ids or count.
@@ -76,9 +76,9 @@ class Log extends Command
             ->join('actor', null, 'actor_id = log_actor')
             ->join('comment', null, 'comment_id = log_comment_id')
             ->orderBy(['log_timestamp', 'log_id'], 'DESC')
-            ->limit($this->limit($assocArgs) ?? 50)
             ->caller(__METHOD__);
         $this->filter($query, $dbr, $assocArgs);
+        $count = $this->limitLatest($query, $assocArgs);
 
         $formatter = $this->services()->getTitleFormatter();
         $rows = [];
@@ -86,7 +86,8 @@ class Log extends Command
             /** @var stdClass $row */
             $rows[] = self::row($row, $formatter);
         }
-        Formatter::items($rows, $assocArgs, ['id', 'timestamp', 'type', 'action', 'title', 'user']);
+        $defaultFields = ['id', 'timestamp', 'type', 'action', 'title', 'user'];
+        Formatter::items($rows, $assocArgs, $defaultFields, $count);
     }
 
     /**
