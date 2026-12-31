@@ -137,7 +137,9 @@ class Config extends Command
      * prefix of their own need it, e.g. smwgQEnabled.
      *
      * <value>
-     * : New value, written as a PHP string unless --raw is passed.
+     * : New value, written as a PHP string unless --raw is passed. If the setting is
+     * true, false, null or an integer now, words such as true, false, null, yes and no need PHP
+     * code and --raw, and so do numbers if it is an integer.
      *
      * [--raw]
      * : Write <value> as raw PHP code without quoting (for booleans, numbers, null, arrays).
@@ -174,11 +176,34 @@ class Config extends Command
         if (!array_key_exists($name, $settings)) {
             Runner::error("Unknown setting '{$args[0]}'.");
         }
+        if (!$raw && self::needsRaw($settings[$name], $args[1])) {
+            Runner::error(
+                "'$name' isn't a string now, and '$args[1]' would be stored as one. "
+                . 'Pass PHP code such as true, false, null or a number with --raw.'
+            );
+        }
         $expr = self::formatValue($args[1], $raw);
         $file = MW_CONFIG_FILE;
         $added = self::updateFile($file, $name, $expr, $anchor, $placement);
         $base = basename($file);
         Runner::success($added ? "Added '$name' to $base." : "Updated '$name' in $base.");
+    }
+
+    /**
+     * Whether the value, written as a string, would do harm in a setting with this current value.
+     * PHP treats strings such as 'false' and 'no' as true, so they would turn a setting on, and
+     * $wgReadOnly = 'null' makes the wiki read-only. Some integers break every request as a
+     * string, and `mw` with it: MediaWiki finds no cache for $wgMainCacheType = '-1'. Other values
+     * pass, because false and null also mean "unset" for text such as $wgCacheDirectory.
+     */
+    private static function needsRaw(mixed $current, string $value): bool
+    {
+        $word = preg_match('/^(true|false|null|yes|no|on|off)$/i', $value) === 1;
+        return match (true) {
+            is_int($current) => $word || is_numeric($value),
+            is_bool($current), $current === null => $word,
+            default => false,
+        };
     }
 
     /**
