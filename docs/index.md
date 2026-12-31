@@ -72,6 +72,14 @@ user = Admin
 
 With `ssh`, MW-CLI runs the command on that host through the `mw` installed there.
 
+The remote `mw` must be on the `PATH` of a non-interactive shell, which can differ from the one you get after logging in. Test it with:
+
+```console
+$ ssh -p 2222 deploy@wiki.example.org mw cli version
+```
+
+If the shell doesn't find `mw`, link it into a directory that is on that `PATH`, often `/usr/local/bin`.
+
 Outside a section, `keep` sets how many release tarballs `~/.mw/cache/` keeps and how many backups of `mw core update` stay in `~/.mw/backups/` for each wiki. The default is 3; `0` keeps everything:
 
 ```ini
