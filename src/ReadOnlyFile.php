@@ -32,7 +32,7 @@ final class ReadOnlyFile
         // A new file with a random name, opened with x (fails on any existing file or symlink)
         // and written through the handle, so nothing the web server user plants in the upload
         // directory is followed. The umask makes it readable for the web server; the rename means
-        // a request never sees a half-written file. One line each, as the tests run as root.
+        // a request never sees a half-written file.
         $temp = dirname($file) . '/mw-cli-' . bin2hex(random_bytes(8));
         $umask = umask(0022);
         $handle = @fopen($temp, 'x');
@@ -40,8 +40,10 @@ final class ReadOnlyFile
         $written = $handle !== false && fwrite($handle, $reason) === strlen($reason);
         $closed = $handle !== false && fclose($handle);
         $moved = $written && $closed && rename($temp, $file);
-        $moved || $handle === false || @unlink($temp);
-        $moved || Runner::error("Can't write '$file'.");
+        if (!$moved) {
+            $handle === false || @unlink($temp);
+            Runner::error("Can't write '$file'.");
+        }
     }
 
     /**

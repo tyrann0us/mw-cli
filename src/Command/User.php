@@ -237,9 +237,11 @@ class User extends Command
             false,
             false
         );
-        // Rare (e.g. a provider refuses the name), so not tested, and kept to one line.
         // isGood(), not isOK(): an account that exists after all comes back OK with a warning.
-        $status->isGood() || Runner::error($this->statusText($status));
+        if (!$status->isGood()) {
+            // Rare (e.g. a provider refuses the name), so not tested.
+            Runner::error($this->statusText($status)); // @codeCoverageIgnore
+        }
         if ($password !== null) {
             $this->changePassword($user, $password);
         }
@@ -1066,8 +1068,10 @@ class User extends Command
         // UserGroupManager refuses changes then without a reason, as when a hook stops them.
         $this->failIfReadOnly();
         $user = $this->existing(array_shift($args) ?? '');
-        // UserGroupManager throws for them. Rare, so kept to one line.
-        $user->isTemp() && Runner::error("User '{$user->getName()}' is a temporary account.");
+        // UserGroupManager throws for them.
+        if ($user->isTemp()) {
+            Runner::error("User '{$user->getName()}' is a temporary account.");
+        }
         $manager = $this->services()->getUserGroupManager();
         // From the primary, like the writes, so a lagging replica can't misreport them.
         $before = $manager->getUserGroups($user, IDBAccessObject::READ_LATEST);
@@ -1108,8 +1112,9 @@ class User extends Command
         foreach ([...array_diff($add, $added), ...array_diff($remove, $removed)] as $group) {
             Runner::warning("A hook stopped the change of group '$group' for user '$name'.");
         }
-        // A hook refusing every change is rare and not tested, so kept to one line.
-        ($added || $removed) || Runner::error("No group of user '$name' was changed.");
+        if (!$added && !$removed) {
+            Runner::error("No group of user '$name' was changed.");
+        }
 
         $new = $manager->getUserGroupMemberships($user, IDBAccessObject::READ_LATEST);
         $after = array_keys($new);
@@ -1222,9 +1227,13 @@ class User extends Command
             );
             $merge->merge($performer, __METHOD__);
             $failed = $merge->delete($performer, [$context, 'msg']);
-            // A failed page move is rare and not tested, so the warning is one statement.
-            $unmoved = self::quoted(array_keys($failed));
-            $failed && Runner::warning("Can't move pages $unmoved; they stay where they are.");
+            if ($failed) {
+                // Rare, as UserMerge only moves pages whose new title is free, so not tested.
+                // @codeCoverageIgnoreStart
+                $unmoved = self::quoted(array_keys($failed));
+                Runner::warning("Can't move pages $unmoved; they stay where they are.");
+                // @codeCoverageIgnoreEnd
+            }
             $name = $user->getName();
             Runner::success("Merged user '$name' into '{$target->getName()}' and deleted it.");
         }

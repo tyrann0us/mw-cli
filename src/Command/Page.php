@@ -291,11 +291,16 @@ class Page extends Command
             $status = $undelete->undeleteUnsafe((string) ($assocArgs['reason'] ?? ''));
             $name = $title->getPrefixedText();
             $this->checkStatus($status, "Can't restore page '$name'");
-            // One line: no test makes MediaWiki warn here.
-            $status->isGood() || Runner::warning($this->statusText($status));
+            if (!$status->isGood()) {
+                // Rare (a hook, or a file version that can't be restored), so not tested.
+                Runner::warning($this->statusText($status)); // @codeCoverageIgnore
+            }
             // No value if a hook stopped the restore with a warning.
             $count = (int) ($status->getValue()[UndeletePage::REVISIONS_RESTORED] ?? 0);
-            $count > 0 || Runner::error("Page '$name' wasn't restored.");
+            if ($count === 0) {
+                // Only after such a warning, so not tested either.
+                Runner::error("Page '$name' wasn't restored."); // @codeCoverageIgnore
+            }
             Runner::success("Restored page '$name' (" . self::plural($count, 'revision') . ').');
         }
     }

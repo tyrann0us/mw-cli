@@ -153,6 +153,28 @@ Feature: Show information about the wiki
       Error: $wgReadOnly in LocalSettings.php decides whether the wiki is read-only.
       """
 
+  Scenario: Read-only mode fails if its file can't be written
+    When I try "MW_CLI_TEST_UPLOAD_DIRECTORY=/proc/nope mw site read-only activate"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't write '/proc/nope/lock_yBgMBwiR'.
+      """
+    # A directory in the place of the file: the rename fails, and the new file is removed.
+    When I run "mkdir /var/www/html/images/lock_yBgMBwiR"
+    And I try "mw site read-only activate"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Can't write '/var/www/html/images/lock_yBgMBwiR'.
+      """
+    When I run "ls /var/www/html/images"
+    Then STDOUT should be:
+      """
+      README
+      lock_yBgMBwiR
+      """
+
   Scenario: Site checks report the configuration and state of the wiki
     When I run "MW_CLI_TEST_CLOSED=1 mw site check --format=csv"
     Then STDOUT should be:
