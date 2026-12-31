@@ -85,6 +85,67 @@ Feature: Query the wiki's database and show its tables, size and status
       Error: The query failed: Database is read-only: Maintenance.
       """
 
+  Scenario: Every statement that returns rows prints them
+    When I run "mw db query 'WITH x AS (SELECT 1 AS one) SELECT one FROM x'"
+    Then STDOUT should be:
+      """
+      one
+      1
+      """
+    # SQLite has no columns for an empty result.
+    When I run "mw db query 'WITH x AS (SELECT 1 AS one) SELECT one FROM x WHERE one = 2' --format=json"
+    Then STDOUT should be:
+      """
+      []
+      """
+    Given a file "/tmp/with-quoted.sql" with:
+      """
+      WITH x AS (SELECT 1 AS one) SELECT one FROM x WHERE 'Foo (bar) Update' = 'Foo';
+      """
+    When I run "mw db query --format=json < /tmp/with-quoted.sql"
+    Then STDOUT should be:
+      """
+      []
+      """
+    When I run "if test $(mw config get DBtype) = sqlite; then mw db query 'PRAGMA table_info(page)' --field=name; else mw db query 'DESCRIBE page' --field=Field; fi"
+    Then STDOUT should contain:
+      """
+      page_title
+      """
+    When I run "if test $(mw config get DBtype) = sqlite; then mw db query 'PRAGMA integrity_check' --field=integrity_check; else mw db query 'CHECK TABLE page' --field=Msg_text; fi | grep -ix ok | wc -l"
+    Then STDOUT should be:
+      """
+      1
+      """
+    # A setting returns no rows, on SQLite a PRAGMA.
+    When I run "if test $(mw config get DBtype) = sqlite; then mw db query 'PRAGMA cache_size = 1000'; else mw db query 'SET @x = 1'; fi"
+    Then STDOUT should be:
+      """
+      Success: The statement ran.
+      """
+    # MariaDB has no WITH before an UPDATE; SQLite and MySQL do.
+    Given a file "/tmp/with-update.sql" with:
+      """
+      WITH x AS (SELECT 'Main_Page' AS title)
+      UPDATE page SET page_touched = page_touched WHERE page_title IN (SELECT title FROM x);
+      """
+    When I run "if test $(mw config get DBtype) = sqlite; then mw db query < /tmp/with-update.sql; else echo 'Success: 1 row affected.'; fi"
+    Then STDOUT should be:
+      """
+      Success: 1 row affected.
+      """
+    # A write can return rows too.
+    Given a file "/tmp/returning.sql" with:
+      """
+      DELETE FROM page WHERE page_title = 'Main_Page' RETURNING page_title;
+      """
+    When I run "mw db query < /tmp/returning.sql"
+    Then STDOUT should be:
+      """
+      page_title
+      Main_Page
+      """
+
   Scenario: Show tables and size
     When I run "mw db tables 'page_p*' revision"
     Then STDOUT should be:
