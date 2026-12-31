@@ -7,7 +7,6 @@ namespace MwCli;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Registration\VersionChecker;
 use MediaWiki\Shell\Shell;
-use MwCli\Command\Config;
 use UnexpectedValueException;
 
 /**
@@ -197,7 +196,7 @@ final class ExtensionInstaller
         }
         $this->checkLive($new, [], '');
         $update = $this->settingsUpdate($new, $settings);
-        $update === null || Config::write($settings, ...$update);
+        $update === null || LocalSettings::write($settings, ...$update);
         $this->report('Activated', $this->notActive($manifests), count($manifests));
         $this->warnAboutRest($new, $new);
     }
@@ -407,14 +406,14 @@ final class ExtensionInstaller
         $this->checkUnneeded($active, $defaultSkin);
         $load = $this->skins ? 'wfLoadSkin' : 'wfLoadExtension';
         $names = array_keys($active);
-        [$contents, $updated, $elsewhere] = Config::withoutLoads($settings, $load, $names);
+        [$contents, $updated, $elsewhere] = LocalSettings::withoutLoads($settings, $load, $names);
         foreach ($elsewhere as $name) {
             Runner::error(
                 "mw can't change what loads $kind '$name': it isn't a $load( '$name' ); statement "
                 . "of its own in '$settings', outside any block. Remove it where it is loaded."
             );
         }
-        $active === [] || Config::write($settings, $contents, $updated);
+        $active === [] || LocalSettings::write($settings, $contents, $updated);
         $this->report('Deactivated', array_keys($active), count($manifests));
     }
 
@@ -607,9 +606,9 @@ final class ExtensionInstaller
             $moves["$this->directory/$name"] = ["$new/$name", $old];
         }
         // The settings first, so that a failed write leaves the directories as they were.
-        $settingsUpdate === null || Config::write($settings, ...$settingsUpdate);
+        $settingsUpdate === null || LocalSettings::write($settings, ...$settingsUpdate);
         $restore = $settingsUpdate === null ? [] : array_reverse($settingsUpdate);
-        $undo = static fn () => $restore === [] || Config::write($settings, ...$restore);
+        $undo = static fn () => $restore === [] || LocalSettings::write($settings, ...$restore);
         self::swap($moves, $undo);
         return $moves;
     }
@@ -721,7 +720,7 @@ final class ExtensionInstaller
         foreach ($manifests as $name => $manifest) {
             $this->isLoaded($name, $manifest) || $statements[] = "$load( '$name' );";
         }
-        return $statements === [] ? null : Config::withStatements($settings, $statements);
+        return $statements === [] ? null : LocalSettings::withStatements($settings, $statements);
     }
 
     /**
