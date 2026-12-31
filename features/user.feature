@@ -202,10 +202,10 @@ Feature: Manage user accounts
       """
       Success: Updated user 'Alice'.
       """
-    When I run "mw user get Alice --fields=email,realname --format=json"
+    When I run "mw user get Alice --fields=email,real_name --format=json"
     Then STDOUT should be:
       """
-      {"email":"alice@example.org","realname":"Alice Example"}
+      {"email":"alice@example.org","real_name":"Alice Example"}
       """
     When I run "printf 'N3w-Passw0rd-2' | mw user update Alice --password --email="
     And I run "mw user get Alice --field=email"

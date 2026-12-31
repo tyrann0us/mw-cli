@@ -338,7 +338,7 @@ class Page extends Command
      * : Only pages at most this long.
      *
      * [--orderby=<field>]
-     * : Sort by title (namespace, then title), id, length or touched. Default: title.
+     * : Sort by title (namespace, then title), id, size or touched. Default: title.
      *
      * [--order=<order>]
      * : asc or desc. Default: asc.
@@ -350,7 +350,7 @@ class Page extends Command
      * : table, json, csv, yaml, ids or count.
      *
      * [--fields=<fields>]
-     * : Comma-separated fields to show: id, title, namespace, redirect, length (in bytes), touched
+     * : Comma-separated fields to show: id, title, namespace, redirect, size (in bytes), touched
      * (last change, including cache updates), latest (revision ID) and model (content model).
      * Default: id, title.
      *
@@ -364,7 +364,7 @@ class Page extends Command
      *     mw page list --category=Fruit --namespace=Category --field=title
      *     mw page list --author=Spammer --namespace=0 --field=title
      *     mw page list --search='opening hours' --namespace=Help --field=title
-     *     mw page list --no-redirect --orderby=length --order=desc --limit=10 --fields=title,length
+     *     mw page list --no-redirect --orderby=size --order=desc --limit=10 --fields=title,size
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -424,7 +424,7 @@ class Page extends Command
                     'title' => $title->getPrefixedText(),
                     'namespace' => (int) $row->page_namespace,
                     'redirect' => (bool) $row->page_is_redirect,
-                    'length' => (int) $row->page_len,
+                    'size' => (int) $row->page_len,
                     'touched' => self::timestamp($row->page_touched),
                     'latest' => (int) $row->page_latest,
                     // Pages from before content models were stored use their title's default.
@@ -586,7 +586,7 @@ class Page extends Command
             'title' => ['page_namespace', 'page_title'],
             'id' => ['page_id'],
             // The ID breaks ties, so the order is the same on every run.
-            'length' => ['page_len', 'page_id'],
+            'size' => ['page_len', 'page_id'],
             'touched' => ['page_touched', 'page_id'],
         ];
         $orderBy = (string) ($assocArgs['orderby'] ?? 'title');
