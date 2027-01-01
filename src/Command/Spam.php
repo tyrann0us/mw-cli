@@ -7,9 +7,7 @@ namespace MwCli\Command;
 use MediaWiki\Content\Content;
 use MediaWiki\Content\WikitextContent;
 use MediaWiki\ExternalLinks\LinkFilter;
-use MediaWiki\Revision\RevisionAccessException;
 use MediaWiki\Revision\RevisionRecord;
-use MediaWiki\Revision\SlotRecord;
 use MediaWiki\Title\Title;
 use MwCli\Command;
 use MwCli\Runner;
@@ -252,20 +250,5 @@ class Spam extends Command
             );
         } while ($count);
         return $text;
-    }
-
-    /**
-     * A revision's main content, or null if its text can't be read or its content model isn't
-     * installed.
-     */
-    private function content(RevisionRecord $revision): ?Content
-    {
-        try {
-            $slot = $revision->getSlot(SlotRecord::MAIN, RevisionRecord::RAW);
-            $known = $this->services()->getContentHandlerFactory()->isDefinedModel($slot->getModel());
-            return $known ? $slot->getContent() : null;
-        } catch (RevisionAccessException) {
-            return null;
-        }
     }
 }

@@ -204,7 +204,8 @@ abstract class Command
 
     /**
      * The text of a file or, for -, of stdin. $what names it in the error for a terminal, where
-     * reading would wait for typed input.
+     * reading would wait for typed input. Text that isn't UTF-8 is refused: PageUpdater would save
+     * it as it is, because MediaWiki cleans text only in web requests.
      */
     protected static function readText(string $file, string $what): string
     {
@@ -215,7 +216,11 @@ abstract class Command
             ? stream_get_contents(STDIN)
             // Reading a directory gives '' on Linux, which would blank a page.
             : (is_dir($file) ? false : @file_get_contents($file));
-        return $text === false ? Runner::error("Can't read '$file'.") : $text;
+        $text === false && Runner::error("Can't read '$file'.");
+        mb_check_encoding($text, 'UTF-8') || Runner::error(
+            ($file === '-' ? "$what from stdin" : "'$file'") . " isn't valid UTF-8."
+        );
+        return $text;
     }
 
     /**
@@ -226,12 +231,20 @@ abstract class Command
     protected function pageText(PageIdentity $page): ?string
     {
         $wikiPage = $this->services()->getWikiPageFactory()->newFromTitle($page);
-        $models = $this->services()->getContentHandlerFactory();
-        if (!$models->isDefinedModel($wikiPage->getContentModel())) {
-            return null;
-        }
+        $revision = $wikiPage->getRevisionRecord();
+        return $revision ? $this->content($revision)?->serialize() : null;
+    }
+
+    /**
+     * A revision's main content, or null if its text can't be read or its content model isn't
+     * installed.
+     */
+    protected function content(RevisionRecord $revision): ?Content
+    {
         try {
-            return $wikiPage->getContent()?->serialize();
+            $slot = $revision->getSlot(SlotRecord::MAIN, RevisionRecord::RAW);
+            $known = $this->services()->getContentHandlerFactory()->isDefinedModel($slot->getModel());
+            return $known ? $slot->getContent() : null;
         } catch (RevisionAccessException) {
             return null;
         }

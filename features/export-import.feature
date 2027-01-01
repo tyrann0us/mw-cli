@@ -435,5 +435,11 @@ Feature: Export and import MediaWiki XML dumps
       """
       Error: '/tmp/wikitext/in/MediaWiki:Mw-cli-test.json.wiki' isn't valid for page 'MediaWiki:Mw-cli-test.json':
       """
+    When I try "printf '\374' > /tmp/wikitext/in/Latin.wiki; mw import --format=wikitext /tmp/wikitext/in/Foo_bar.wiki /tmp/wikitext/in/Latin.wiki"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: '/tmp/wikitext/in/Latin.wiki' isn't valid UTF-8.
+      """
     When I try "mw page get Foo_bar"
     Then the return code should be 1

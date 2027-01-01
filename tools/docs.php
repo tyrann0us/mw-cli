@@ -48,7 +48,7 @@ $sections = static function (array $words) use ($cli): array {
     return $sections;
 };
 
-// Prose may contain tokens like <regex>, which Markdown would read as HTML.
+// Prose may contain tokens like <old>, which Markdown would read as HTML.
 $escape = static fn (string $text): string => htmlspecialchars($text, ENT_NOQUOTES);
 
 // A token at the start of a line with its indented description becomes a definition.
