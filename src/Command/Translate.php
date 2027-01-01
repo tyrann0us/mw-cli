@@ -105,6 +105,9 @@ class Translate extends Command
      * [--summary=<summary>]
      * : Edit summary. Default: Imported translation from a Gettext file.
      *
+     * [--minor]
+     * : Mark the edits as minor, except those that create a page.
+     *
      * [--dry-run]
      * : List the translation pages that would change, but save nothing.
      *
@@ -148,7 +151,8 @@ class Translate extends Command
         );
         $results = ['saved' => 0, 'skipped' => 0, 'unchanged' => 0];
         foreach ($changes as [$title, $text, $revisionId]) {
-            $results[$this->save($title, $text, $revisionId, $performer, $summary)]++;
+            $flags = $revisionId ? self::minorFlag($assocArgs) : 0;
+            $results[$this->save($title, $text, $revisionId, $performer, $summary, $flags)]++;
         }
         $saved = self::plural($results['saved'], 'translation');
         $skipped = self::plural($results['skipped'], 'page');
@@ -307,7 +311,8 @@ class Translate extends Command
         string $text,
         int $revisionId,
         User $performer,
-        CommentStoreComment $summary
+        CommentStoreComment $summary,
+        int $flags
     ): string {
 
         $updater = $this->pageUpdater($title, $performer);
@@ -317,7 +322,7 @@ class Translate extends Command
         $updater->setContent(SlotRecord::MAIN, $content);
         // Someone may have saved the page since changes() read it.
         $conflict = $updater->hasEditConflict($revisionId);
-        $revision = $conflict ? null : $updater->saveRevision($summary, EDIT_AUTOSUMMARY);
+        $revision = $conflict ? null : $updater->saveRevision($summary, EDIT_AUTOSUMMARY | $flags);
         $status = $conflict ? StatusValue::newFatal('edit-conflict') : $updater->getStatus();
         $name = $title->getPrefixedText();
         if (!$status->isOK()) {

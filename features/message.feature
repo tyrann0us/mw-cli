@@ -9,7 +9,7 @@ Feature: Read, change and list interface messages
       """
       Main page
       """
-    When I run "echo 'Start here' | mw message update Mainpage-description --summary='New wording'"
+    When I run "echo 'Start here' | mw message update Mainpage-description --summary='New wording' --minor"
     Then STDOUT should be like:
       """
       Success: Updated message 'mainpage-description' (revision {id}).
@@ -24,7 +24,20 @@ Feature: Read, change and list interface messages
       """
       Start here
       """
+    # MediaWiki doesn't let a new page be minor.
+    When I run "mw page history MediaWiki:Mainpage-description --fields=minor,comment --format=csv --limit=1"
+    Then STDOUT should contain:
+      """
+      false,"New wording"
+      """
+    When I run "echo 'Begin here' | mw message update mainpage-description --summary=Again --minor"
+    And I run "mw page history MediaWiki:Mainpage-description --fields=minor,comment --format=csv --limit=1"
+    Then STDOUT should contain:
+      """
+      true,Again
+      """
     When I run "echo 'Start here' | mw message update mainpage-description"
+    And I run "echo 'Start here' | mw message update mainpage-description"
     Then STDERR should contain:
       """
       Warning: No change: message 'mainpage-description' already has this text.

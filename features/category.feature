@@ -137,7 +137,7 @@ Feature: List and move categories, and the categories of a page
       """
     When I run "mw page create Template:Fruit_box /tmp/fruit-box"
     And I run "echo 'A pear. {{Fruit box}}' | mw page create Pear"
-    And I run "mw page category add Pear Fruit Category:Green fruit Boxed --summary='Sort pears'"
+    And I run "mw page category add Pear Fruit Category:Green fruit Boxed --summary='Sort pears' --minor"
     Then STDOUT should be like:
       """
       Success: Added page 'Pear' to category 'Fruit' (revision {id}).
@@ -154,10 +154,10 @@ Feature: List and move categories, and the categories of a page
       [[Category:Fruit]]
       [[Category:Green]]
       """
-    When I run "mw page history Pear --fields=comment --limit=1"
+    When I run "mw page history Pear --fields=minor,comment --format=csv --limit=1"
     Then STDOUT should contain:
       """
-      Sort pears
+      true,"Sort pears"
       """
     When I run "mw page category add Pear Fruit"
     Then STDOUT should be:
@@ -179,7 +179,7 @@ Feature: List and move categories, and the categories of a page
       [[Kategorie:Fruit]]
       """
     When I run "mw page update Pear /tmp/pear-text"
-    And I run "mw page category remove Pear green Fruit 'Red fruit' Boxed Vegetables"
+    And I run "mw page category remove Pear green Fruit 'Red fruit' Boxed Vegetables --minor"
     Then STDOUT should be like:
       """
       Success: Removed page 'Pear' from category 'Green' (revision {id}).
@@ -201,6 +201,11 @@ Feature: List and move categories, and the categories of a page
       <!-- [[Category:Fruit]] --><nowiki>[[Category:Fruit]]</nowiki>
       <includeonly>[[Category:Fruit]]</includeonly>
       [[Kategorie:Fruit]]
+      """
+    When I run "mw page history Pear --field=minor --limit=1"
+    Then STDOUT should be:
+      """
+      true
       """
 
   Scenario: Adding and removing categories checks the page first
@@ -273,7 +278,7 @@ Feature: List and move categories, and the categories of a page
     And I run "echo '<includeonly>[[Category:Fruit]]</includeonly>' | mw page create Template:Fruit_tag"
     And I run "echo '[[Category:Fruit]] {{Fruit tag}}' | mw page create Mixed"
     And I run "mw maint runJobs --quiet"
-    And I run "mw category move Fruit Fruits --reason='Plural names' --yes"
+    And I run "mw category move Fruit Fruits --reason='Plural names' --minor --yes"
     Then STDOUT should be like:
       """
       Updated page 'Apple' (revision {id}).
@@ -303,10 +308,10 @@ Feature: List and move categories, and the categories of a page
       Kiwi.
       [[Category:Fruits|K]] <!-- [[Category:Fruit]] -->
       """
-    When I run "mw page history Kiwi --fields=comment --limit=1"
+    When I run "mw page history Kiwi --fields=minor,comment --format=csv --limit=1"
     Then STDOUT should contain:
       """
-      Plural names
+      true,"Plural names"
       """
     When I run "mw page get Category:Fruit"
     Then STDOUT should contain:

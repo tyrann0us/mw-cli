@@ -281,7 +281,7 @@ Feature: Export and import MediaWiki XML dumps
       """
     # A newline at the end doesn't count as a change, as saving removes it.
     When I run "echo Changed > /tmp/wikitext/pages/Alpha.wiki && echo New > /tmp/wikitext/pages/Beta.wiki && echo >> /tmp/wikitext/pages/Alpha%2FSub.wiki"
-    And I run "mw import --format=wikitext /tmp/wikitext/pages/Alpha.wiki /tmp/wikitext/pages/Alpha%2FSub.wiki /tmp/wikitext/pages/100%25_sure.wiki /tmp/wikitext/pages/%2ENET.wiki /tmp/wikitext/pages/Beta.wiki --summary='Sync'"
+    And I run "mw import --format=wikitext /tmp/wikitext/pages/Alpha.wiki /tmp/wikitext/pages/Alpha%2FSub.wiki /tmp/wikitext/pages/100%25_sure.wiki /tmp/wikitext/pages/%2ENET.wiki /tmp/wikitext/pages/Beta.wiki --summary='Sync' --minor"
     Then STDOUT should be like:
       """
       Updated page 'Alpha' (revision {id}).
@@ -301,10 +301,16 @@ Feature: Export and import MediaWiki XML dumps
       """
       Changed
       """
-    When I run "mw page history Beta --fields=comment"
+    When I run "mw page history Alpha --fields=minor,comment --format=csv --limit=1"
     Then STDOUT should contain:
       """
-      Sync
+      true,Sync
+      """
+    # MediaWiki doesn't let a new page be minor.
+    When I run "mw page history Beta --fields=minor,comment --format=csv --limit=1"
+    Then STDOUT should contain:
+      """
+      false,Sync
       """
     When I run "mw export --format=wikitext --dir=/tmp/wikitext/all"
     Then STDOUT should contain:
@@ -323,6 +329,12 @@ Feature: Export and import MediaWiki XML dumps
     And STDERR should contain:
       """
       Error: Invalid format 'html'. Use one of: xml, wikitext.
+      """
+    When I try "mw import /tmp/x.xml --minor"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --minor can't be used with --format=xml.
       """
     When I try "mw export --format=wikitext --file=/tmp/x.xml"
     Then the return code should be 1

@@ -63,6 +63,9 @@ class Message extends Command
      * [--summary=<summary>]
      * : Edit summary.
      *
+     * [--minor]
+     * : Mark the edit as minor, unless it creates the page.
+     *
      * ## EXAMPLES
      *
      *     mw message update sitenotice notice.wiki --summary='Maintenance on Friday'
@@ -105,7 +108,7 @@ class Message extends Command
         // After all checks: the performer can be a system user that gets created.
         $performer = $this->performer();
         $summary = (string) ($assocArgs['summary'] ?? '');
-        $flags = $exists ? EDIT_UPDATE : EDIT_NEW;
+        $flags = $exists ? EDIT_UPDATE | self::minorFlag($assocArgs) : EDIT_NEW;
         $revision = $this->saveContent($page, $content, $performer, $summary, $flags);
         if ($revision === null) {
             Runner::warning("No change: message '$key' already has this text.");

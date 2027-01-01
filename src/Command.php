@@ -267,6 +267,18 @@ abstract class Command
     }
 
     /**
+     * The flag for --minor. For updates only: MediaWiki's editor doesn't let a new page be minor,
+     * but PageUpdater would save it that way.
+     *
+     * @internal
+     * @param array<string,string|bool> $assocArgs
+     */
+    protected static function minorFlag(array $assocArgs): int
+    {
+        return !empty($assocArgs['minor']) ? EDIT_MINOR : 0;
+    }
+
+    /**
      * Saves the content, or returns null if the text didn't change. With $baseRevision, the
      * revision the new content was made from, an edit saved since then ends the command.
      *

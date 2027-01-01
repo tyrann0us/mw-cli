@@ -226,7 +226,7 @@ class Page extends Command
         $performer = $this->performer();
         $name = $title->getPrefixedText();
         $summary = (string) ($assocArgs['summary'] ?? '');
-        $flags = EDIT_UPDATE | (!empty($assocArgs['minor']) ? EDIT_MINOR : 0);
+        $flags = EDIT_UPDATE | self::minorFlag($assocArgs);
         $revision = $this->saveContent($page, $content, $performer, $summary, $flags);
         if ($revision === null) {
             Runner::warning("No change: page '$name' already has this text.");
@@ -621,6 +621,9 @@ class Page extends Command
      * [--summary=<summary>]
      * : Edit summary.
      *
+     * [--minor]
+     * : Mark the edit as minor.
+     *
      * ## EXAMPLES
      *
      *     mw page category add Apple Fruit 'Red things'
@@ -719,6 +722,9 @@ class Page extends Command
      *
      * [--summary=<summary>]
      * : Edit summary.
+     *
+     * [--minor]
+     * : Mark the edit as minor.
      *
      * ## EXAMPLES
      *
@@ -1371,7 +1377,8 @@ class Page extends Command
         $performer = $this->performer();
         $summary = (string) ($assocArgs['summary'] ?? '');
         $content = new WikitextContent($text);
-        $revision = $this->saveContent($title, $content, $performer, $summary, EDIT_UPDATE, $latest);
+        $flags = EDIT_UPDATE | self::minorFlag($assocArgs);
+        $revision = $this->saveContent($title, $content, $performer, $summary, $flags, $latest);
         $name = $title->getPrefixedText();
         $to = $done === 'Added' ? 'to' : 'from';
         foreach ($changed as $category) {
