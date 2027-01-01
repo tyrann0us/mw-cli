@@ -294,7 +294,7 @@ Feature: Export and import MediaWiki XML dumps
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Can't save page 'Gamma': 
+      Error: Can't save page 'Gamma':
       """
     When I run "mw page get Alpha"
     Then STDOUT should be:

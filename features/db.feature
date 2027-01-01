@@ -380,7 +380,7 @@ Feature: Query the wiki's database and show its tables, size and status
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Can't import '/tmp/mw-cli-broken.sql': 
+      Error: Can't import '/tmp/mw-cli-broken.sql':
       """
     And STDERR should contain:
       """
