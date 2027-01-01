@@ -43,6 +43,10 @@ class Log extends Command
      * [--page=<title>]
      * : Only entries about this page or user page, e.g. 'User:Alice'.
      *
+     * [--since=<time>]
+     * : Only entries from this time on, e.g. yesterday, '-2 days' or '2026-01-31 18:00 UTC'. A time
+     * without a zone is in the wiki's time zone.
+     *
      * [--limit=<n>]
      * : How many entries to list. Default: 50, or all for --format=count.
      *
@@ -63,6 +67,7 @@ class Log extends Command
      *     mw log list --type=delete --by=Admin
      *     mw log list --page='User:Alice' --fields=timestamp,type,action,user,comment
      *     mw log list --type=rights --fields=title,user,params --format=json
+     *     mw log list --since=yesterday --format=count
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -98,7 +103,7 @@ class Log extends Command
     }
 
     /**
-     * Adds the conditions for --type, --by and --page.
+     * Adds the conditions for --type, --by, --page and --since.
      *
      * @param array<string,string|bool> $assocArgs
      */
@@ -136,6 +141,10 @@ class Log extends Command
                 'log_title' => $title->getDBkey(),
                 $dbr->bitAnd('log_deleted', self::DELETED_ACTION) . ' = 0',
             ]);
+        }
+        if (isset($assocArgs['since'])) {
+            $since = $dbr->timestamp(self::since((string) $assocArgs['since']));
+            $query->andWhere('log_timestamp >= ' . $dbr->addQuotes($since));
         }
     }
 
