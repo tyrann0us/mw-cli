@@ -39,6 +39,9 @@ class Spam extends Command
      * [--dry-run]
      * : List what would change, but change nothing.
      *
+     * [--minor]
+     * : Mark the edits as minor.
+     *
      * [--yes]
      * : Don't ask for confirmation.
      *
@@ -76,7 +79,7 @@ class Spam extends Command
         $links = 'removing links to ' . implode(', ', $domains);
         foreach ($cleanups as [$title, $latest, $content, $good]) {
             $summary = $good ? "Revert to revision $good, $links" : "Blank page, $links";
-            $flags = EDIT_UPDATE;
+            $flags = EDIT_UPDATE | self::minorFlag($assocArgs);
             $revision = $this->saveContent($title, $content, $performer, $summary, $flags, $latest);
             $done = self::describe($title, $good, false);
             Runner::progress("$done (revision {$revision?->getId()}).");

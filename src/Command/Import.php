@@ -53,6 +53,9 @@ class Import extends Command
      * : Edit summary for wikitext imports. Without it, MediaWiki writes one only for blanked or
      * replaced pages.
      *
+     * [--minor]
+     * : Mark the edits of wikitext imports as minor, except those that create a page.
+     *
      * [--username-prefix=<prefix>]
      * : Prefix for imported usernames. Default: imported.
      *
@@ -75,9 +78,9 @@ class Import extends Command
     public function __invoke(array $args, array $assocArgs): void
     {
         $xmlOnly = ['username-prefix', 'local-users', 'rootpage'];
-        $format = PageFormat::fromOption($assocArgs, $xmlOnly, ['summary']);
+        $format = PageFormat::fromOption($assocArgs, $xmlOnly, ['summary', 'minor']);
         if ($format === PageFormat::Wikitext) {
-            $this->importWikitext($args, (string) ($assocArgs['summary'] ?? ''));
+            $this->importWikitext($args, $assocArgs);
             return;
         }
         count($args) === 1 || Runner::error('An XML import takes one file.');
@@ -152,8 +155,9 @@ class Import extends Command
      * titles and contents checked, before the first edit.
      *
      * @param string[] $files
+     * @param array<string,string|bool> $assocArgs
      */
-    private function importWikitext(array $files, string $summary): void
+    private function importWikitext(array $files, array $assocArgs): void
     {
         $this->failIfReadOnly();
         $titles = $this->services()->getTitleFactory();
@@ -170,13 +174,14 @@ class Import extends Command
         }
         // After all checks: the performer can be a system user that gets created.
         $performer = $this->performer();
+        $summary = (string) ($assocArgs['summary'] ?? '');
         $count = 0;
         foreach ($edits as $name => [$page, $content]) {
             if ($content === null) {
                 continue;
             }
             $exists = $page->exists();
-            $flags = $exists ? EDIT_UPDATE : EDIT_NEW;
+            $flags = $exists ? EDIT_UPDATE | self::minorFlag($assocArgs) : EDIT_NEW;
             $revision = $this->saveContent($page, $content, $performer, $summary, $flags);
             if ($revision === null) {
                 continue;

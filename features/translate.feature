@@ -80,7 +80,7 @@ Feature: Export and import translations of the Translate extension
       Error: The wiki is read-only: Maintenance.
       """
     When I run "mw user add-group Admin bot"
-    And I try "MW_CLI_TEST_TRANSLATE=1 MW_CLI_TEST_REFUSE_EDIT=Search/de mw --user=Admin translate import /tmp/de.po --summary=Offline"
+    And I try "MW_CLI_TEST_TRANSLATE=1 MW_CLI_TEST_REFUSE_EDIT=Search/de mw --user=Admin translate import /tmp/de.po --summary=Offline --minor"
     Then the return code should be 1
     And STDOUT should be like:
       """
@@ -156,6 +156,16 @@ Feature: Export and import translations of the Translate extension
       msgctxt "search"
       msgid "Search"
       msgstr "Finden"
+      """
+    # The first import created the page, and MediaWiki doesn't let a new page be minor.
+    When I run "sed 's/Hauptseite/Startseite/' /tmp/de.po > /tmp/minor.po"
+    And I run "MW_CLI_TEST_TRANSLATE=1 mw translate import /tmp/minor.po --minor"
+    And I run "mw page history MediaWiki:Mainpage/de --fields=minor,comment --format=csv"
+    Then STDOUT should be:
+      """
+      minor,comment
+      true,"Imported translation from a Gettext file."
+      false,Offline
       """
 
   Scenario: Wrong groups, languages and files are refused

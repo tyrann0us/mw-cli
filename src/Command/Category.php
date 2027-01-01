@@ -117,6 +117,9 @@ class Category extends Command
      * [--no-talk]
      * : Leave the category's talk page where it is.
      *
+     * [--minor]
+     * : Mark the edits of the members as minor.
+     *
      * [--yes]
      * : Don't ask for confirmation.
      *
@@ -151,7 +154,7 @@ class Category extends Command
         // The members first: the category page can be one of them.
         foreach ($edits as [$member, $text, $latest]) {
             $content = new WikitextContent($text);
-            $flags = EDIT_UPDATE;
+            $flags = EDIT_UPDATE | self::minorFlag($assocArgs);
             $revision = $this->saveContent($member, $content, $performer, $reason, $flags, $latest);
             // Like maintenance scripts, so a long run doesn't leave replicas behind.
             $this->services()->getDBLoadBalancerFactory()->waitForReplication();

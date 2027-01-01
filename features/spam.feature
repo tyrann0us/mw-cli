@@ -49,7 +49,7 @@ Feature: Remove spam links
       """
       Warning: Skipped page 'Uses': its link comes from a template, not its text.
       """
-    When I run "mw spam cleanup spam.example.com '*.example.net' --yes"
+    When I run "mw spam cleanup spam.example.com '*.example.net' --minor --yes"
     Then STDOUT should be like:
       """
       Blanked page 'Brace' (revision {id}).
@@ -75,10 +75,10 @@ Feature: Remove spam links
       """
       ftp://spam.example.com/f
       """
-    When I run "mw page history Spammed --fields=comment --limit=1"
+    When I run "mw page history Spammed --fields=minor,comment --format=csv --limit=1"
     Then STDOUT should contain:
       """
-      Blank page, removing links to spam.example.com, *.example.net
+      true,"Blank page, removing links to spam.example.com, *.example.net"
       """
     When I run "mw spam cleanup spam.example.com --yes"
     Then STDOUT should be:

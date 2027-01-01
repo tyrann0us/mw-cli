@@ -108,7 +108,7 @@ class SearchReplace extends Command
             ($assocArgs['summary'] ?? '')
                 ?: "Replace \"$old\" with \"$new\" (mw search-replace)"
         ));
-        $flags = EDIT_UPDATE | (!empty($assocArgs['minor']) ? EDIT_MINOR : 0);
+        $flags = EDIT_UPDATE | self::minorFlag($assocArgs);
         $results = ['saved' => 0, 'skipped' => $unread, 'unchanged' => 0];
         $made = 0;
         foreach ($changes as $change) {
