@@ -102,7 +102,7 @@ Feature: Install extensions and skins
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Can't download 'https://extdist.wmflabs.org/dist/extensions/MwCliTestMissing.tar.gz': 
+      Error: Can't download 'https://extdist.wmflabs.org/dist/extensions/MwCliTestMissing.tar.gz':
       """
     When I try "MW_CLI_TEST_EXTDIST=1 mw extension install MwCliTestCorrupt"
     Then the return code should be 1
