@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MwCli\Command;
 
 use MediaWiki\Block\DatabaseBlock;
+use MediaWiki\MainConfigNames;
 use MwCli\Command;
 use MwCli\Formatter;
 use MwCli\Runner;
@@ -34,10 +35,23 @@ class Block extends Command
      * [--reason=<reason>]
      * : Reason, shown in the block log.
      *
+     * [--block-email]
+     * : Also stop the user from sending email to other users through the wiki.
+     *
+     * [--block-talk]
+     * : Also stop the target from editing their own talk page.
+     *
+     * [--replace]
+     * : If the target is blocked already, change that block instead of failing. Every setting this
+     * command isn't given goes back to its default, including the reason. A partial block becomes a
+     * block of the whole site, and a block of an IP address that also stops logged-in users no
+     * longer stops them.
+     *
      * ## EXAMPLES
      *
      *     mw block create Spammer --reason='Spam'
      *     mw block create 192.0.2.1 --expiry='3 days'
+     *     mw block create Spammer --replace --reason='More spam' --block-email --block-talk
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -46,7 +60,12 @@ class Block extends Command
     {
         $target = $this->target($args[0], false);
         $expiry = self::expiry((string) ($assocArgs['expiry'] ?? 'infinity'));
+        $email = !empty($assocArgs['block-email']);
+        $talk = !empty($assocArgs['block-talk']);
+        $this->checkOptions($target, $email, $talk);
+        $old = $this->blockToReplace($target, !empty($assocArgs['replace']));
         $this->failIfReadOnly();
+        // $old !== null: changes only the block checked above, not one placed in the meantime.
         $status = $this->services()->getBlockUserFactory()->newBlockUser(
             $target,
             $this->performer(),
@@ -54,14 +73,27 @@ class Block extends Command
             is_int($expiry) ? gmdate('Y-m-d\TH:i:s\Z', $expiry) : $expiry,
             (string) ($assocArgs['reason'] ?? ''),
             // Special:Block's defaults where BlockUser's differ.
-            ['isCreateAccountBlocked' => true, 'isHardBlock' => false]
-        )->placeBlockUnsafe();
+            [
+                'isCreateAccountBlocked' => true,
+                'isHardBlock' => false,
+                'isEmailBlocked' => $email,
+                'isUserTalkEditBlocked' => $talk,
+            ]
+        )->placeBlockUnsafe($old !== null);
+        if ($old && $status->hasMessage('ipb_already_blocked')) {
+            Runner::warning("No change: '{$old->getTargetName()}' already has this block.");
+            return;
+        }
         $this->checkStatus($status);
         /** @var DatabaseBlock $block */
         $block = $status->getValue();
         $text = self::expiryText($block->getExpiry());
         $until = $text === 'infinity' ? 'indefinitely' : "until $text";
-        Runner::success("Blocked '{$block->getTargetName()}' $until (block {$block->getId()}).");
+        $name = $block->getTargetName();
+        Runner::success(
+            ($old ? "Changed the block of '$name', now sitewide" : "Blocked '$name'")
+            . " $until (block {$block->getId()})."
+        );
     }
 
     /**
@@ -131,8 +163,8 @@ class Block extends Command
      * : table, json, csv, yaml, ids or count.
      *
      * [--fields=<fields>]
-     * : Comma-separated fields to show: id, target, by, timestamp, expiry, reason, sitewide.
-     * Default: id, target, expiry, reason.
+     * : Comma-separated fields to show: id, target, by, timestamp, expiry, reason, sitewide,
+     * email_blocked, talk_blocked. Default: id, target, expiry, reason.
      *
      * [--field=<field>]
      * : Prints only the value of this field.
@@ -151,7 +183,7 @@ class Block extends Command
         $query = $dbr->newSelectQueryBuilder()
             ->select([
                 'bl_id', 'bt_address', 'bt_user_text', 'bl_timestamp', 'bl_expiry', 'bl_sitewide',
-                'actor_name', 'comment_text',
+                'bl_block_email', 'bl_allow_usertalk', 'actor_name', 'comment_text',
             ])
             ->from('block')
             ->join('block_target', null, 'bt_id = bl_target')
@@ -177,9 +209,70 @@ class Block extends Command
                 'expiry' => self::expiryText($dbr->decodeExpiry($row->bl_expiry)),
                 'reason' => $row->comment_text,
                 'sitewide' => (bool) $row->bl_sitewide,
+                'email_blocked' => (bool) $row->bl_block_email,
+                'talk_blocked' => !$row->bl_allow_usertalk,
             ];
         }
         Formatter::items($rows, $assocArgs, ['id', 'target', 'expiry', 'reason'], ids: 'id');
+    }
+
+    /**
+     * Fails if --block-email or --block-talk would have no effect. MediaWiki doesn't check it.
+     */
+    private function checkOptions(string $target, bool $email, bool $talk): void
+    {
+        $config = $this->services()->getMainConfig();
+        if ($email && (IPUtils::isValid($target) || IPUtils::isValidRange($target))) {
+            Runner::error('--block-email needs a user name, as only users can send email.');
+        }
+        // MediaWiki turns this off together with $wgEnableEmail.
+        if ($email && !$config->get(MainConfigNames::EnableUserEmail)) {
+            Runner::error('--block-email has no effect: users of this wiki can\'t send email to'
+                . ' each other ($wgEnableUserEmail is off).');
+        }
+        if ($talk && !$config->get(MainConfigNames::BlockAllowsUTEdit)) {
+            Runner::error('--block-talk has no effect: on this wiki, no block lets the target edit'
+                . ' their own talk page ($wgBlockAllowsUTEdit is off).');
+        }
+    }
+
+    /**
+     * The block of exactly this target that --replace changes, or null if there is none. Fails if
+     * the target is blocked and the block can't be replaced.
+     */
+    private function blockToReplace(string $target, bool $replace): ?DatabaseBlock
+    {
+        // From the primary, as MediaWiki does before it writes. An autoblock doesn't count: an IP
+        // address can have a block of its own next to it.
+        $blocks = array_values(array_filter(
+            $this->services()->getDatabaseBlockStore()->newListFromTarget($target, null, true),
+            static fn (DatabaseBlock $block): bool => $block->getType() !== DatabaseBlock::TYPE_AUTO
+        ));
+        if (!$blocks) {
+            return null;
+        }
+        if (!$replace) {
+            Runner::error("'$target' is already blocked. Use --replace to change the block.");
+        }
+        // Possible with $wgEnableMultiBlocks.
+        if (count($blocks) > 1) {
+            $ids = implode(', ', array_map(
+                static fn (DatabaseBlock $block): string => "#{$block->getId()}",
+                $blocks
+            ));
+            Runner::error("'$target' has several blocks ($ids), and --replace"
+                . ' can change only a single one. Delete the others by ID first.');
+        }
+        $block = $blocks[0];
+        // The public log entry of the change would reveal the hidden name or block. Blocks that are
+        // hidden themselves are newer than 1.43.
+        $hidden = $block->getHideName()
+            || (method_exists($block, 'getHideBlock') && $block->getHideBlock());
+        if ($hidden) {
+            Runner::error("The block of '$target' is hidden or hides the user name, and --replace"
+                . ' would reveal it. Change it on Special:Block.');
+        }
+        return $block;
     }
 
     /**

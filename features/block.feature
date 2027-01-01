@@ -77,6 +77,140 @@ Feature: Block and unblock users and IP addresses
       0
       """
 
+  Scenario: Block email and the talk page, and replace a block
+    When I run "mw user create Alice"
+    And I run "mw block create Alice --replace --reason=Spam --block-email --block-talk"
+    Then STDOUT should be like:
+      """
+      Success: Blocked 'Alice' indefinitely (block {id}).
+      """
+    When I run "mw block list --format=json --fields=target,expiry,reason,email_blocked,talk_blocked"
+    Then STDOUT should be:
+      """
+      [{"target":"Alice","expiry":"infinity","reason":"Spam","email_blocked":true,"talk_blocked":true}]
+      """
+    When I run "mw block list --field=id > /tmp/block-id"
+    And I run "mw block create alice --replace --block-talk --reason=Spam --block-email"
+    Then STDERR should contain:
+      """
+      Warning: No change: 'Alice' already has this block.
+      """
+    When I run "mw --user=Admin block create Alice --replace --expiry='1 week' --block-talk"
+    Then STDOUT should be like:
+      """
+      Success: Changed the block of 'Alice', now sitewide until {timestamp} (block {id}).
+      """
+    When I run "mw block list --fields=target,by,expiry,reason,email_blocked,talk_blocked"
+    Then STDOUT should be like:
+      """
+      target	by	expiry	reason	email_blocked	talk_blocked
+      Alice	Admin	{timestamp}		false	true
+      """
+    When I run "mw block list --field=id | diff - /tmp/block-id"
+    And I run "mw log list --type=block --fields=action,title,user"
+    Then STDOUT should be:
+      """
+      action	title	user
+      reblock	User:Alice	Admin
+      block	User:Alice	Maintenance script
+      """
+
+  Scenario: Replacing a partial block makes it sitewide
+    When I run "mw user create Alice"
+    Given a file "/tmp/partial.php" with:
+      """
+      $services = MediaWiki\MediaWikiServices::getInstance();
+      $admin = $services->getUserFactory()->newFromName('Admin');
+      $page = new MediaWiki\Block\Restriction\NamespaceRestriction(0, NS_MAIN);
+      $services->getBlockUserFactory()->newBlockUser('Alice', $admin, 'infinity', '', [], [$page])->placeBlockUnsafe();
+      """
+    When I run "mw maint eval < /tmp/partial.php"
+    And I run "mw block list --format=json --fields=target,sitewide"
+    Then STDOUT should be:
+      """
+      [{"target":"Alice","sitewide":false}]
+      """
+    When I run "mw block create Alice --replace"
+    Then STDOUT should be like:
+      """
+      Success: Changed the block of 'Alice', now sitewide indefinitely (block {id}).
+      """
+    When I run "mw block list --format=json --fields=target,sitewide,email_blocked,talk_blocked"
+    Then STDOUT should be:
+      """
+      [{"target":"Alice","sitewide":true,"email_blocked":false,"talk_blocked":false}]
+      """
+    When I run "mw maint sql --query='SELECT COUNT(*) AS n FROM ipblocks_restrictions' --json"
+    Then STDOUT should contain:
+      """
+      "n": "0"
+      """
+
+  Scenario: Blocks that can't be replaced
+    When I run "mw user create Alice"
+    And I run "mw block create Alice --reason=First"
+    Given a file "/tmp/hide.sql" with:
+      """
+      UPDATE block SET bl_deleted = 1;
+      """
+    When I run "mw maint sql /tmp/hide.sql"
+    And I try "mw block create Alice --replace"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The block of 'Alice' is hidden or hides the user name, and --replace would reveal it. Change it on Special:Block.
+      """
+    # A second block of the same user, as $wgEnableMultiBlocks allows.
+    Given a file "/tmp/second.sql" with:
+      """
+      UPDATE block SET bl_deleted = 0;
+      INSERT INTO block (bl_target, bl_by_actor, bl_reason_id, bl_timestamp, bl_expiry, bl_sitewide)
+      SELECT bl_target, bl_by_actor, bl_reason_id, bl_timestamp, bl_expiry, 1 FROM block;
+      """
+    When I run "mw maint sql /tmp/second.sql"
+    And I try "mw block create Alice --replace --reason=New"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: 'Alice' has several blocks (#
+      """
+    And STDERR should contain:
+      """
+      ), and --replace can change only a single one. Delete the others by ID first.
+      """
+    When I run "mw block list --field=reason"
+    Then STDOUT should be:
+      """
+      First
+      First
+      """
+
+  Scenario: Block options that would have no effect
+    When I run "mw user create Alice"
+    And I try "mw block create 192.0.2.0/24 --block-email"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --block-email needs a user name, as only users can send email.
+      """
+    When I try "MW_CLI_TEST_NO_USER_EMAIL=1 mw block create Alice --block-email"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --block-email has no effect: users of this wiki can't send email to each other ($wgEnableUserEmail is off).
+      """
+    When I try "MW_CLI_TEST_NO_BLOCKED_TALK=1 mw block create Alice --block-talk"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: --block-talk has no effect: on this wiki, no block lets the target edit their own talk page ($wgBlockAllowsUTEdit is off).
+      """
+    When I run "mw block list --format=count"
+    Then STDOUT should be:
+      """
+      0
+      """
+
   Scenario: List leaves out expired blocks and hidden targets
     When I run "mw user create Alice"
     And I run "mw block create Alice"
@@ -113,6 +247,12 @@ Feature: Block and unblock users and IP addresses
     And STDERR should contain:
       """
       Error: '192.0.2.9' isn't blocked.
+      """
+    # The address can still get a block of its own.
+    When I run "mw block create 192.0.2.9 --replace"
+    Then STDOUT should be like:
+      """
+      Success: Blocked '192.0.2.9' indefinitely (block {id}).
       """
     When I run "mw block delete '#'$(cat /tmp/autoblock-id) --yes"
     Then STDOUT should be like:
@@ -163,11 +303,11 @@ Feature: Block and unblock users and IP addresses
       Error: Invalid expiry 'sometime'. Use a future time like '1 week' or 'infinite'.
       """
     When I run "mw block create 192.0.2.1"
-    And I try "mw block create 192.0.2.1"
+    And I try "mw block create 192.0.2.1 --no-replace"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: "192.0.2.1" is already blocked.
+      Error: '192.0.2.1' is already blocked. Use --replace to change the block.
       """
     When I run "mw block delete 192.0.2.2 --yes"
     Then STDERR should contain:
