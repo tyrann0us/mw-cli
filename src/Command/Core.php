@@ -12,6 +12,7 @@ use MwCli\Command;
 use MwCli\DatabaseDump;
 use MwCli\Download;
 use MwCli\ExitException;
+use MwCli\Format;
 use MwCli\Formatter;
 use MwCli\MwMaintenance;
 use MwCli\Package;
@@ -73,9 +74,8 @@ class Core extends Command
         $branches = array_map(Release::branch(...), $releases);
         // A branch newer than every release, such as a master build, counts as supported.
         $newest = $branches[array_key_last($branches)];
-        if (!in_array($branch, $branches, true) && version_compare($branch, $newest, '<')) {
-            Runner::warning("MediaWiki $branch is no longer supported.");
-        }
+        $supported = in_array($branch, $branches, true) || version_compare($branch, $newest, '>=');
+        $supported || Runner::warning("MediaWiki $branch is no longer supported.");
         $types = array_keys(array_filter([
             'minor' => $assocArgs['minor'] ?? false,
             'major' => $assocArgs['major'] ?? false,
@@ -93,8 +93,15 @@ class Core extends Command
                 ];
             }
         }
-        if ($rows === []) {
-            Runner::success('MediaWiki is at the latest version.');
+        $table = Format::fromOption($assocArgs, Format::WITHOUT_IDS) === Format::Table;
+        // Any other format's output, and --field's, is read by scripts, so it stays an empty list.
+        if ($rows === [] && $table && !isset($assocArgs['field'])) {
+            // Without its branch, the list doesn't tell whether the wiki has its newest release.
+            $supported && Runner::success(match ($types) {
+                ['minor'] => 'MediaWiki is at the latest minor release.',
+                ['major'] => 'There is no major update.',
+                default => 'MediaWiki is at the latest version.',
+            });
             return;
         }
         $fields = ['version', 'update_type', 'package_url'];
@@ -328,7 +335,12 @@ class Core extends Command
             ? (string) $assocArgs['version']
             : $this->newestPatch();
         if ($target === null) {
-            Runner::success('MediaWiki is at the latest version.');
+            Runner::success('MediaWiki is at the latest minor release.');
+            return;
+        }
+        // A success, so that provisioning scripts can run it again.
+        if ($target === $current) {
+            Runner::success("MediaWiki is up to date at version $current.");
             return;
         }
         version_compare($target, $current, '>')
@@ -388,10 +400,10 @@ class Core extends Command
             ...($skipDb ? [] : $this->backupProblems()),
             ...$this->readOnlyProblems(),
         ];
-        foreach ($problems as $problem) {
-            Runner::warning($problem);
-        }
-        $problems === [] || Runner::error("MediaWiki can't be updated to $target.");
+        // In the error, one per line, as --quiet hides warnings.
+        $problems === [] || Runner::error(
+            implode("\n", ["MediaWiki can't be updated to $target.", ...$problems])
+        );
         if (!empty($assocArgs['dry-run'])) {
             Runner::success("MediaWiki can be updated from $current to $target.");
             return null;
@@ -817,7 +829,8 @@ class Core extends Command
             $updating = true;
             $this->maintenance(['update', '--quick', '--skip-external-dependencies']);
         } catch (Throwable $exception) {
-            $exception->getMessage() === '' || Runner::warning($exception->getMessage());
+            // In the error, as --quiet hides warnings. Only a script that failed has no message.
+            $why = rtrim($exception->getMessage(), '.') ?: 'update.php failed';
             // Before the files are put back, so nobody edits meanwhile.
             $updating && self::switchReadOnly($readOnly, $reason);
             $failed = self::restore($wiki, "$backup/files", $added, $saved);
@@ -831,7 +844,7 @@ class Core extends Command
             };
             $state = self::readOnlyState($readOnly->isActive(), $keep);
             $where = is_dir($backup) ? " $name is in '$backup'." : '';
-            Runner::error("Can't update MediaWiki to $target. $files$state$where");
+            Runner::error("Can't update MediaWiki to $target. $why. $files$state$where");
         } finally {
             self::restoreSignals($previous);
         }

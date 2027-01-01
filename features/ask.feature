@@ -27,7 +27,7 @@ Feature: Run Semantic MediaWiki queries
       """
       Warning: There are more results than shown.
       """
-    When I run "mw ask '[[Street::Main Street]]' --format=ids"
+    When I run "mw ask '[[Street::Main Street]]' --field=title"
     Then STDOUT should be:
       """
       Town Hall
@@ -52,7 +52,7 @@ Feature: Run Semantic MediaWiki queries
       """
       2
       """
-    When I run "mw ask '[[Category:Building]]|format=count|offset=1' --limit=5 --format=ids"
+    When I run "mw ask '[[Category:Building]]|format=count|offset=1' --limit=5 --field=title"
     Then STDOUT should be:
       """
       Town Hall
@@ -90,11 +90,12 @@ Feature: Run Semantic MediaWiki queries
       """
       Error: --limit must be a positive number.
       """
-    When I try "mw ask '[[Category:Building]]|mainlabel=-' --format=ids"
+    # Titles can contain spaces, which separate the values of --format=ids.
+    When I try "mw ask '[[Category:Building]]' --format=ids"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: There is no field to print.
+      Error: Invalid format. Use one of: table, json, csv, yaml, count.
       """
 
   # Runs in every job: the copy of LocalSettings.php without SMW covers this path in the SMW job too.

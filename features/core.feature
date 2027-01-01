@@ -83,7 +83,6 @@ Feature: Maintain the MediaWiki installation
     Then STDOUT should be like:
       """
       Warning: MediaWiki 1.{id} is no longer supported.
-      Success: MediaWiki is at the latest version.
       """
     # The wiki runs the newest release of its branch. A master build such as 1.48.0-alpha isn't
     # listed (the regex reads no suffix) and is newer than every release.
@@ -96,6 +95,30 @@ Feature: Maintain the MediaWiki installation
     Then STDOUT should be:
       """
       Success: MediaWiki is at the latest version.
+      """
+    When I run "MW_CLI_TEST_EXTDIST=1 mw core check-update --minor"
+    Then STDOUT should be:
+      """
+      Success: MediaWiki is at the latest minor release.
+      """
+    When I run "MW_CLI_TEST_EXTDIST=1 mw core check-update --format=json"
+    Then STDOUT should be:
+      """
+      []
+      """
+    When I run "MW_CLI_TEST_EXTDIST=1 mw core check-update --field=version"
+    Then STDOUT should be:
+      """
+      """
+    # A minor update, but no major one.
+    Given a file "/var/www/html/scenario/releases.lua" with:
+      """
+      releases["{next}"] = "2099-01-01"
+      """
+    When I run "MW_CLI_TEST_EXTDIST=1 mw core check-update --major"
+    Then STDOUT should be:
+      """
+      Success: There is no major update.
       """
     Given a file "/var/www/html/scenario/releases.lua" with:
       """

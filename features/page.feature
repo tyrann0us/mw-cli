@@ -627,6 +627,18 @@ Feature: Read, edit and manage pages
       """
       Success: Purged page 'Main Page'.
       """
+    When I run "echo text | mw page create Foo"
+    And I try "MW_CLI_TEST_STOP_PURGE=Foo mw page purge Foo Main_Page"
+    Then the return code should be 1
+    And STDOUT should be:
+      """
+      Success: Purged page 'Main Page'.
+      """
+    And STDERR should contain:
+      """
+      Warning: A hook stopped purging page 'Foo'.
+      Error: Only purged 1 of 2 pages.
+      """
 
   @ssh
   Scenario: An SSH alias's user edits on the remote wiki

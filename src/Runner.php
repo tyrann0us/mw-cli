@@ -686,9 +686,12 @@ class Runner
         }
     }
 
-    public static function warning(string $message): void
+    /**
+     * @param bool $always Also under --quiet, for what an unattended run mustn't hide.
+     */
+    public static function warning(string $message, bool $always = false): void
     {
-        if (!self::$quiet) {
+        if ($always || !self::$quiet) {
             fwrite(STDERR, "Warning: $message\n");
         }
     }

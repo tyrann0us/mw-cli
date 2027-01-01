@@ -87,13 +87,22 @@ Feature: Update MediaWiki
     When I run "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update"
     Then STDOUT should be:
       """
-      Success: MediaWiki is at the latest version.
+      Success: MediaWiki is at the latest minor release.
+      """
+    When I run "mw --path=/tmp/mw-cli-wiki core update --version=$(awk -F\' '/MW_VERSION/ {print $4}' /tmp/mw-cli-wiki/includes/Defines.php)"
+    Then STDOUT should contain:
+      """
+      Success: MediaWiki is up to date at version 1.
       """
 
   Scenario: update puts the files back and leaves the wiki read-only if update.php fails
     When I run "mkdir /var/www/html/scenario/src/new/maintenance && echo '<?php exit(1);' > /var/www/html/scenario/src/new/maintenance/update.php && sh /var/www/html/scenario/pack.sh"
-    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update --skip-db-backup --yes"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --quiet --path=/tmp/mw-cli-wiki core update --skip-db-backup --yes"
     Then the return code should be 1
+    And STDERR should contain:
+      """
+      . update.php failed. Its files are back at
+      """
     And STDERR should contain:
       """
       , and the wiki is read-only. The backup is in
@@ -153,8 +162,12 @@ Feature: Update MediaWiki
   Scenario: update leaves the wiki editable if a step fails before update.php runs
     # A file where the directory of the backups goes, so the backup fails.
     When I run "sh /var/www/html/scenario/pack.sh && mkdir -p /root/.mw && touch /root/.mw/backups"
-    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:/var/www/html/scenario/bin mw --path=/tmp/mw-cli-wiki core update --yes"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:/var/www/html/scenario/bin mw --quiet --path=/tmp/mw-cli-wiki core update --yes"
     Then the return code should be 1
+    And STDERR should contain:
+      """
+      . Can't create '/root/.mw/backups/
+      """
     And STDERR should contain:
       """
       . Nothing was changed, and the wiki isn't read-only.
@@ -201,17 +214,17 @@ Feature: Update MediaWiki
       """
     When I run "sh /var/www/html/scenario/break.sh"
     And I run "sh /var/www/html/scenario/pack.sh"
-    And I try "MW_CLI_TEST_READ_ONLY=Maintenance MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --path=/tmp/mw-cli-wiki core update --yes"
+    And I try "MW_CLI_TEST_READ_ONLY=Maintenance MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin mw --quiet --path=/tmp/mw-cli-wiki core update --yes"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Warning: File doesn't verify against checksum: index.php
-      Warning: The update would replace the changed files. Use --force to replace them anyway; the backup keeps them.
-      Warning: The release needs PHP >=99, but this is PHP
+      File doesn't verify against checksum: index.php
+      The update would replace the changed files. Use --force to replace them anyway; the backup keeps them.
+      The release needs PHP >=99, but this is PHP
       """
     And STDERR should contain:
       """
-      Warning: The release needs
+      The release needs
       """
     And STDERR should contain:
       """
@@ -219,7 +232,7 @@ Feature: Update MediaWiki
       """
     And STDERR should contain:
       """
-      Warning: UserMerge needs MediaWiki <=
+      UserMerge needs MediaWiki <=
       """
     And STDERR should contain:
       """
@@ -227,15 +240,19 @@ Feature: Update MediaWiki
       """
     And STDERR should contain:
       """
-      Warning: Can't write to '/tmp/mw-cli-wiki/extensions/MwCliReadOnly'.
+      Can't write to '/tmp/mw-cli-wiki/extensions/MwCliReadOnly'.
       """
     And STDERR should contain:
       """
-      Warning: The wiki is read-only, so update.php can't run. Make it editable first.
+      The wiki is read-only, so update.php can't run. Make it editable first.
       """
     And STDERR should contain:
       """
       Error: MediaWiki can't be updated to
+      """
+    And STDERR should contain:
+      """
+      Warning: gpgv isn't installed, so the signature of MediaWiki
       """
     And I run "grep -q changed /tmp/mw-cli-wiki/index.php && test ! -e /tmp/mw-cli-wiki/includes/MwCliNew.php && test ! -e /root/.mw/backups"
 
@@ -250,7 +267,7 @@ Feature: Update MediaWiki
     Then the return code should be 1
     And STDERR should contain:
       """
-      Warning: '/dev/shm/.mw' needs
+      '/dev/shm/.mw' needs
       """
 
   Scenario: update refuses git checkouts, Composer-managed vendor/, builds that aren't releases and older versions

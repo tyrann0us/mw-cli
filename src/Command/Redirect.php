@@ -72,7 +72,7 @@ class Redirect extends Command
                 'final' => $redirect['final']?->getPrefixedText() ?? '',
             ];
         }
-        Formatter::items($rows, $assocArgs, ['title', 'type', 'target']);
+        Formatter::items($rows, $assocArgs, ['title', 'type', 'target'], ids: 'id');
     }
 
     /**

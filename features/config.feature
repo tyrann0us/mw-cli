@@ -47,6 +47,11 @@ Feature: Show the configuration
       wgServer	http://localhost
       wgSitename	Test Wiki
       """
+    When I run "mw config list Sitename Server --strict --format=ids"
+    Then STDOUT should be:
+      """
+      wgServer wgSitename
+      """
     When I run "mw config list wgsitename --strict --field=key"
     Then STDOUT should be:
       """

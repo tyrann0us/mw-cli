@@ -122,7 +122,7 @@ class Config extends Command
             }
         }
         // A wiki has a few thousand settings, so they are cut here.
-        Formatter::items(array_slice($rows, 0, $limit), $assocArgs, ['key', 'value']);
+        Formatter::items(array_slice($rows, 0, $limit), $assocArgs, ['key', 'value'], ids: 'key');
     }
 
     /**

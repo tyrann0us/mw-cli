@@ -35,7 +35,7 @@ class Category extends Command
      * : List at most this many categories.
      *
      * [--format=<format>]
-     * : table, json, csv, yaml, ids or count.
+     * : table, json, csv, yaml or count.
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: title, members, pages, subcats, files. members is the

@@ -13,6 +13,11 @@ Feature: List the rights of user groups
       abusefilter-bypass-blocked-external-domains
       apihighlimits
       """
+    When I run "mw right list bot --limit=2 --format=ids"
+    Then STDOUT should be:
+      """
+      abusefilter-bypass-blocked-external-domains apihighlimits
+      """
     When I run "mw right list bot --format=count"
     Then STDOUT should be like:
       """

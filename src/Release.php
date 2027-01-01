@@ -211,7 +211,8 @@ final class Release
         }
         if ($code === 127) {
             Runner::warning(
-                "gpgv isn't installed, so the signature of MediaWiki $version isn't checked."
+                "gpgv isn't installed, so the signature of MediaWiki $version isn't checked.",
+                true
             );
         } elseif ($code !== 0) {
             unlink("$tarball.sig");

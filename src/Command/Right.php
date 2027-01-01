@@ -49,7 +49,8 @@ class Right extends Command
         Formatter::items(
             array_map(static fn (string $right): array => ['right' => $right], $rights),
             $assocArgs,
-            ['right']
+            ['right'],
+            ids: 'right'
         );
     }
 }

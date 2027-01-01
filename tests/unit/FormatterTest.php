@@ -38,6 +38,8 @@ class FormatterTest extends TestCase
                     . "-\n  id: 2\n  title: Foo, \"bar\"\n",
             ],
             'ids' => [ [ 'format' => 'ids' ], "1 2\n" ],
+            'ids with other fields' => [ [ 'format' => 'ids', 'fields' => 'title' ], "1 2\n" ],
+            'ids with field' => [ [ 'format' => 'ids', 'field' => 'ns' ], "0\n4\n" ],
             'count' => [ [ 'format' => 'count' ], "2\n" ],
             'count with field' => [ [ 'format' => 'count', 'field' => 'ns' ], "2\n" ],
             'fields' => [
@@ -56,7 +58,7 @@ class FormatterTest extends TestCase
     public function testItems(array $assoc, string $expected): void
     {
         $this->expectOutputString($expected);
-        Formatter::items(self::ROWS, $assoc, ['id', 'title']);
+        Formatter::items(self::ROWS, $assoc, ['id', 'title'], ids: 'id');
     }
 
     #[DataProvider('provideFormats')]
@@ -66,7 +68,7 @@ class FormatterTest extends TestCase
         $rows = (static function (): Generator {
             yield from self::ROWS;
         })();
-        Formatter::items($rows, $assoc, ['id', 'title']);
+        Formatter::items($rows, $assoc, ['id', 'title'], ids: 'id');
     }
 
     public static function provideEmptyFormats(): array
@@ -88,7 +90,8 @@ class FormatterTest extends TestCase
     {
         $this->expectOutputString($expected);
         // A generator, unlike EmptyIterator, can't be read again once it has finished.
-        Formatter::items((static fn (): Generator => yield from [])(), $assoc, ['id', 'title']);
+        $rows = (static fn (): Generator => yield from [])();
+        Formatter::items($rows, $assoc, ['id', 'title'], ids: 'id');
     }
 
     public function testItemTableIsFieldValuePairs(): void
@@ -138,11 +141,13 @@ class FormatterTest extends TestCase
         Formatter::items([['a' => true, 'b' => null, 'c' => [1, 2]]], [], ['a', 'b', 'c']);
     }
 
-    public function testIdsWithoutFieldsFails(): void
+    public function testIdsFailsForListsWithoutAnIdentifier(): void
     {
         $this->expectException(ExitException::class);
-        $this->expectExceptionMessage('There is no field to print.');
-        Formatter::items([[]], ['format' => 'ids'], []);
+        $this->expectExceptionMessage(
+            'Invalid format. Use one of: table, json, csv, yaml, count.'
+        );
+        Formatter::items(self::ROWS, ['format' => 'ids'], ['title']);
     }
 
     public function testInvalidFieldFails(): void

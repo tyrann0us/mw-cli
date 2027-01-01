@@ -149,7 +149,7 @@ class Skin extends Command
      * : List at most this many skins.
      *
      * [--format=<format>]
-     * : table, json, csv, yaml, ids or count.
+     * : table, json, csv, yaml or count.
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: name, status, version, default, skins, path (the skin's
@@ -239,7 +239,7 @@ class Skin extends Command
         $installer = $this->installer();
         $rows = $installer->update(array_values($args), $all, $branch, $dryRun, MW_CONFIG_FILE);
         $fields = ['name', 'version', 'update_version'];
-        $dryRun && Formatter::items($rows, $assocArgs, $fields);
+        $dryRun && Formatter::items($rows, $assocArgs, $fields, ids: 'name');
     }
 
     /**

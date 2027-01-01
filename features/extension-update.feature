@@ -205,6 +205,11 @@ Feature: Update extensions and skins
       MwCliTestMaster,,9999999
       MwCliTestUp,1.0.0,7777777
       """
+    When I run "MW_CLI_TEST_EXTDIST=1 mw extension update --all --dry-run --format=ids"
+    Then STDOUT should be:
+      """
+      MwCliTestMaster MwCliTestUp
+      """
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension update MwCliTestSame"
     Then STDOUT should be:
       """

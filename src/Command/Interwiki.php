@@ -68,7 +68,7 @@ class Interwiki extends Command
                 'trans' => (bool) ($row['iw_trans'] ?? false),
             ];
         }
-        Formatter::items($rows, $assocArgs, ['prefix', 'url', 'local']);
+        Formatter::items($rows, $assocArgs, ['prefix', 'url', 'local'], ids: 'prefix');
     }
 
     /**

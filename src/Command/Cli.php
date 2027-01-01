@@ -311,7 +311,7 @@ class Cli extends Command
         if ($limit !== null) {
             $rows = array_slice($rows, 0, $limit);
         }
-        Formatter::items($rows, $assocArgs, self::LIST_FIELDS);
+        Formatter::items($rows, $assocArgs, self::LIST_FIELDS, ids: 'name');
     }
 
     /**

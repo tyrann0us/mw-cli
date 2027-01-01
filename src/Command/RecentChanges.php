@@ -80,7 +80,7 @@ class RecentChanges extends Command
             $rows[] = $this->row($row, $formatter);
         }
         $defaultFields = ['id', 'timestamp', 'type', 'title', 'user', 'comment'];
-        Formatter::items($rows, $assocArgs, $defaultFields, $count);
+        Formatter::items($rows, $assocArgs, $defaultFields, $count, ids: 'id');
     }
 
     /**

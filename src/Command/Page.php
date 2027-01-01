@@ -137,7 +137,8 @@ class Page extends Command
                 'parent' => (int) $row->rev_parent_id ?: null,
             ];
         }
-        Formatter::items($rows, $assocArgs, ['id', 'timestamp', 'user', 'size', 'comment'], $count);
+        $fields = ['id', 'timestamp', 'user', 'size', 'comment'];
+        Formatter::items($rows, $assocArgs, $fields, $count, ids: 'id');
     }
 
     /**
@@ -385,7 +386,7 @@ class Page extends Command
         }
         $query->select($store->getSelectFields())->orderBy($columns, $direction);
         $rows = $this->pageRows($db, $query, $columns, $direction, $limit);
-        Formatter::items($rows, $assocArgs, ['id', 'title']);
+        Formatter::items($rows, $assocArgs, ['id', 'title'], ids: 'id');
     }
 
     /**
@@ -662,7 +663,7 @@ class Page extends Command
      * : List at most this many categories.
      *
      * [--format=<format>]
-     * : table, json, csv, yaml, ids or count.
+     * : table, json, csv, yaml or count.
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: title (the category's title, as in `mw category list`).
@@ -1178,6 +1179,8 @@ class Page extends Command
     /**
      * Clears the parser and page caches of pages.
      *
+     * Exits with 1 if an extension stopped the purge of a page.
+     *
      * ## OPTIONS
      *
      * <title>...
@@ -1192,12 +1195,18 @@ class Page extends Command
      */
     public function purge(array $args, array $assocArgs): void
     {
-        foreach ($this->existing($args) as $title) {
+        $titles = $this->existing($args);
+        $count = 0;
+        foreach ($titles as $title) {
             $name = $title->getPrefixedText();
             $purged = $this->services()->getWikiPageFactory()->newFromTitle($title)->doPurge();
             $stopped = "A hook stopped purging page '$name'.";
             $purged ? Runner::success("Purged page '$name'.") : Runner::warning($stopped);
+            $count += $purged ? 1 : 0;
         }
+        $total = count($titles);
+        $count === $total
+            || Runner::error("Only purged $count of " . self::plural($total, 'page') . '.');
     }
 
     /**

@@ -97,6 +97,6 @@ class Abusefilter extends Command
             }
         })();
 
-        Formatter::items($rows, $assocArgs, ['id', 'description', 'status', 'hits']);
+        Formatter::items($rows, $assocArgs, ['id', 'description', 'status', 'hits'], ids: 'id');
     }
 }

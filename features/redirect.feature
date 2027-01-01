@@ -96,6 +96,16 @@ Feature: List and fix double and broken redirects
       """
       2
       """
+    When I run "mw redirect list --type=broken --format=ids"
+    Then STDOUT should be like:
+      """
+      {id}
+      """
+    When I run "mw redirect list --type=broken --fields=title --format=ids"
+    Then STDOUT should be like:
+      """
+      {id}
+      """
     When I try "mw redirect list --type=triple"
     Then the return code should be 1
     And STDERR should contain:

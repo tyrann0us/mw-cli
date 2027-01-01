@@ -14,6 +14,11 @@ Feature: Manage user accounts
       """
       Admin
       """
+    When I run "mw user list --group=sysop --fields=name --format=ids"
+    Then STDOUT should be like:
+      """
+      {id}
+      """
     When I run "mw user create 'Bot one'"
     And I run "mw user list --prefix=bot_ --field=name"
     Then STDOUT should be:
@@ -249,6 +254,11 @@ Feature: Manage user accounts
       """
       {"right":"delete"}
       """
+    When I run "mw user list-rights Alice --format=ids | tr ' ' '\n' | grep -x createtalk"
+    Then STDOUT should be:
+      """
+      createtalk
+      """
     When I run "mw user list-rights Alice --limit=2 --format=count"
     Then STDOUT should be:
       """
@@ -457,10 +467,10 @@ Feature: Manage user accounts
     And I run "echo Archive | mw page create 'User talk:Alice/Archive'"
     And I run "echo Taken | mw page create User:Alicia/Draft"
     And I run "echo Taken | mw page create 'User talk:Alicia'"
-    And I try "mw user rename Alice alice"
+    And I run "mw user rename Alice alice"
     Then STDERR should contain:
       """
-      Error: User 'Alice' already has that name.
+      Warning: User 'Alice' already has that name.
       """
     When I try "mw --user=Alice user rename Alice Alicia"
     Then STDERR should contain:
@@ -566,11 +576,10 @@ Feature: Manage user accounts
       """
       Error: User 'Nobody' doesn't exist.
       """
-    When I try "MW_CLI_TEST_OATHAUTH=1 mw user 2fa disable Alice"
-    Then the return code should be 1
-    And STDERR should contain:
+    When I run "MW_CLI_TEST_OATHAUTH=1 mw user 2fa disable Alice"
+    Then STDERR should contain:
       """
-      Error: User 'Alice' doesn't have two-factor authentication enabled.
+      Warning: User 'Alice' doesn't have two-factor authentication enabled.
       """
     Given a file "/tmp/enable-2fa.php" with:
       """
@@ -593,11 +602,10 @@ Feature: Manage user accounts
       action,title,user,comment
       disable-other,User:Alice,Admin,"Lost device"
       """
-    When I try "MW_CLI_TEST_OATHAUTH=1 mw user 2fa disable Alice"
-    Then the return code should be 1
-    And STDERR should contain:
+    When I run "MW_CLI_TEST_OATHAUTH=1 mw user 2fa disable Alice"
+    Then STDERR should contain:
       """
-      Error: User 'Alice' doesn't have two-factor authentication enabled.
+      Warning: User 'Alice' doesn't have two-factor authentication enabled.
       """
     When I run "mw help user 2fa"
     Then STDOUT should contain:
@@ -769,9 +777,9 @@ Feature: Manage user accounts
       Success: Deleted bot password 'Reader' of user 'Alice'.
       """
     When I run "mw user bot-password delete Alice --all"
-    Then STDERR should contain:
+    Then STDOUT should be:
       """
-      Warning: User 'Alice' has no bot passwords.
+      Success: User 'Alice' has no bot passwords.
       """
     When I run "mw user bot-password list Alice --format=count"
     Then STDOUT should be:

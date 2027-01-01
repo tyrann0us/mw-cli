@@ -82,7 +82,7 @@ class Backlinks extends Command
                 'namespace' => (int) $row->page_namespace,
             ];
         }
-        Formatter::items($rows, $assocArgs, ['id', 'title']);
+        Formatter::items($rows, $assocArgs, ['id', 'title'], ids: 'id');
     }
 
     /**

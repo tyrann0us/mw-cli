@@ -109,7 +109,8 @@ Feature: Block and unblock users and IP addresses
       """
     When I run "mw maint eval < /tmp/autoblock.php | tr -d '[:space:]' > /tmp/autoblock-id"
     And I try "mw block delete 192.0.2.9 --yes"
-    Then STDERR should contain:
+    Then the return code should be 1
+    And STDERR should contain:
       """
       Error: '192.0.2.9' isn't blocked.
       """
@@ -168,11 +169,10 @@ Feature: Block and unblock users and IP addresses
       """
       Error: "192.0.2.1" is already blocked.
       """
-    When I try "mw block delete 192.0.2.2 --yes"
-    Then the return code should be 1
-    And STDERR should contain:
+    When I run "mw block delete 192.0.2.2 --yes"
+    Then STDERR should contain:
       """
-      Error: '192.0.2.2' isn't blocked.
+      Warning: '192.0.2.2' isn't blocked.
       """
     When I run "mw block create 198.51.100.0/24"
     And I try "mw block delete 198.51.100.7 --yes"

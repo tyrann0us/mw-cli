@@ -33,7 +33,8 @@ class Help extends Command
               Name or ID of the user that runs the command and makes its edits.
 
           --quiet
-              Suppress success and warning messages.
+              Suppress success and warning messages, except the warning that the signature of a
+              MediaWiki release isn't checked.
 
           --skip-packages
               Don't load the installed command packages.

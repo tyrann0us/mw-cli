@@ -109,7 +109,7 @@ class Job extends Command
                 }
             }
         })();
-        Formatter::items($rows, $assocArgs, ['id', 'type', 'title', 'timestamp']);
+        Formatter::items($rows, $assocArgs, ['id', 'type', 'title', 'timestamp'], ids: 'id');
     }
 
     /**

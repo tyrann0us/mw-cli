@@ -57,6 +57,11 @@ Feature: Command packages and extension commands
       name	commands
       acme/mw-cli-hello	hello
       """
+    When I run "HOME=/tmp/pkg-home mw cli package list --format=ids"
+    Then STDOUT should be:
+      """
+      acme/mw-cli-hello
+      """
     When I run "HOME=/tmp/pkg-home mw cli package list --limit=1 --format=count"
     Then STDOUT should be:
       """
