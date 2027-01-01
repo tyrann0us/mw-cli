@@ -90,7 +90,7 @@ case "$1" in
         update || code=$?
         # The installed version stays, and the temporary file doesn't.
         ./mw.phar cli version
-        ls -A | grep 'phar$'
+        find . -maxdepth 1 -name '*phar' -printf '%f\n' | sort
         exit "$code"
         ;;
     *) update ;;
