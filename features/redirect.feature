@@ -156,13 +156,17 @@ Feature: List and fix double and broken redirects
       Stale
       Static
       """
-    # The chain that ended at the deleted redirect is broken now, for the next run.
-    When I run "mw redirect fix --type=broken --yes"
+    # The chain that ended at the deleted redirect is broken now, for the next run. It is deleted
+    # at once, although it has more revisions than MediaWiki deletes at a time.
+    When I run "echo '#REDIRECT [[Gone]] ' | mw page update Far --summary=Edit && echo '#REDIRECT [[Gone]] again' | mw page update Far"
+    And I run "MW_CLI_TEST_DELETE_BATCH=1 mw redirect fix --type=broken --yes"
     Then STDOUT should be:
       """
       Deleted redirect 'Far' to missing page 'Gone'.
       Success: Fixed 1 redirect.
       """
+    When I try "mw page get Far"
+    Then the return code should be 1
     When I run "mw redirect fix --type=broken --yes"
     Then STDOUT should be:
       """

@@ -151,6 +151,10 @@ if ( getenv( 'MW_CLI_TEST_CACHE_DIRECTORY' ) ) {
 if ( getenv( 'MW_CLI_TEST_DELETED_DIRECTORY' ) ) {
 	$wgDeletedDirectory = getenv( 'MW_CLI_TEST_DELETED_DIRECTORY' );
 }
+// How many revisions MediaWiki deletes at a time, and leaves the rest of a page to the job queue.
+if ( getenv( 'MW_CLI_TEST_DELETE_BATCH' ) ) {
+	$wgDeleteRevisionsBatchSize = (int)getenv( 'MW_CLI_TEST_DELETE_BATCH' );
+}
 if ( getenv( 'MW_CLI_TEST_UPLOAD_DIRECTORY' ) ) {
 	$wgUploadDirectory = getenv( 'MW_CLI_TEST_UPLOAD_DIRECTORY' );
 }

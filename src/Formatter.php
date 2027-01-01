@@ -22,9 +22,15 @@ class Formatter
      * @param array<array<string,mixed>>|Iterator<mixed,array<string,mixed>> $rows
      * @param array<string,string|bool> $assoc
      * @param string[] $defaultFields Shown unless --fields is passed.
+     * @param int|null $count For --format=count, if the rows aren't all of them.
      */
-    public static function items(array|Iterator $rows, array $assoc, array $defaultFields): void
-    {
+    public static function items(
+        array|Iterator $rows,
+        array $assoc,
+        array $defaultFields,
+        ?int $count = null
+    ): void {
+
         $iterator = is_array($rows) ? new ArrayIterator($rows) : $rows;
         $iterator->rewind();
         $first = $iterator->valid() ? $iterator->current() : null;
@@ -56,7 +62,7 @@ class Formatter
             Format::Csv => self::csv($fields, $rows),
             Format::Yaml => self::yamlList($rows),
             Format::Ids => self::ids($rows, $fields),
-            Format::Count => print iterator_count($iterator) . "\n",
+            Format::Count => print ($count ?? iterator_count($iterator)) . "\n",
             default => self::table($fields, $rows),
         };
     }

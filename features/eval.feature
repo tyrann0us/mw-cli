@@ -38,6 +38,12 @@ Feature: Run PHP code and an interactive shell with MediaWiki loaded
       """
       Error: boom
       """
+    When I try "script -qec 'timeout 20 mw eval -' /dev/null"
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      Error: The code is read from stdin. Pipe it in.
+      """
     When I try "mw eval 'throw new Exception();'"
     Then the return code should be 1
     And STDERR should contain:
