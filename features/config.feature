@@ -43,7 +43,7 @@ Feature: Show the configuration
     When I run "mw config list Sitename Server --strict"
     Then STDOUT should be:
       """
-      key	value
+      name	value
       wgServer	http://localhost
       wgSitename	Test Wiki
       """
@@ -52,11 +52,11 @@ Feature: Show the configuration
       """
       wgServer wgSitename
       """
-    When I run "mw config list wgsitename --strict --field=key"
+    When I run "mw config list wgsitename --strict --field=name"
     Then STDOUT should be:
       """
       """
-    When I run "mw config list SITENAME --field=key"
+    When I run "mw config list SITENAME --field=name"
     Then STDOUT should contain:
       """
       wgSitename
@@ -69,7 +69,7 @@ Feature: Show the configuration
     When I run "mw config list NamespacesWithSubpages --strict --format=json"
     Then STDOUT should contain:
       """
-      [{"key":"wgNamespacesWithSubpages","value":{"1":true,
+      [{"name":"wgNamespacesWithSubpages","value":{"1":true,
       """
     When I try "mw config list --strict"
     Then the return code should be 1
@@ -96,7 +96,7 @@ Feature: Show the configuration
       """
       true
       """
-    When I run "mw config list smwgQEnabled --strict --field=key"
+    When I run "mw config list smwgQEnabled --strict --field=name"
     Then STDOUT should be:
       """
       smwgQEnabled
@@ -222,7 +222,7 @@ Feature: Show the configuration
     And I run "mw config list Sitename MetaNamespace CacheDirectory --strict --format=csv"
     Then STDOUT should be:
       """
-      key,value
+      name,value
       wgCacheDirectory,/tmp/x
       wgMetaNamespace,1984
       wgSitename,true

@@ -85,7 +85,7 @@ class Cargo extends Command
      * [--group-by=<fields>]
      * : Comma-separated fields to group by.
      *
-     * [--order-by=<fields>]
+     * [--orderby=<fields>]
      * : Comma-separated fields to sort by, each optionally followed by ASC or DESC.
      *
      * [--limit=<n>]
@@ -123,7 +123,7 @@ class Cargo extends Command
                 $option('join-on'),
                 $option('group-by'),
                 '',
-                $option('order-by'),
+                $option('orderby'),
                 (string) ($limit + 1),
                 ''
             );

@@ -90,7 +90,7 @@ Feature: Run mw, get help and use global flags
     When I run "mw help page"
     Then STDOUT should contain:
       """
-        category  Lists, adds and removes the categories of a page.
+        category       Lists, adds and removes the categories of a page.
       """
     When I run "mw help site"
     Then STDOUT should contain:

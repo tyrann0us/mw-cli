@@ -61,7 +61,7 @@ class User extends Command
         'twoFaDisable' => '2fa disable',
     ];
 
-    private const FIELDS = ['id', 'name', 'email', 'registration', 'groups', 'edits', 'realname'];
+    private const FIELDS = ['id', 'name', 'email', 'registration', 'groups', 'edits', 'real_name'];
 
     /**
      * Lists user accounts, sorted by name.
@@ -82,7 +82,7 @@ class User extends Command
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: id, name, email, registration, groups, edits,
-     * realname.
+     * real_name.
      * Default: id, name, email, registration, groups.
      *
      * [--field=<field>]
@@ -158,7 +158,7 @@ class User extends Command
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: id, name, email, registration, groups, edits,
-     * realname.
+     * real_name.
      *
      * [--field=<field>]
      * : Prints only the value of this field.

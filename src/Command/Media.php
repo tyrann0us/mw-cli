@@ -8,14 +8,13 @@ use File;
 use Generator;
 use LocalFile;
 use MediaWiki\FileRepo\File\FileSelectQueryBuilder;
-use MediaWiki\Linker\LinksMigration;
 use MediaWiki\MainConfigNames;
-use MediaWiki\Title\Title;
 use MediaWiki\User\User;
 use MwCli\Command;
 use MwCli\Download;
 use MwCli\FileUpload;
 use MwCli\Formatter;
+use MwCli\LinkingPages;
 use MwCli\Runner;
 use StatusValue;
 use stdClass;
@@ -303,7 +302,8 @@ class Media extends Command
      * Lists the pages that show a file.
      *
      * Pages count if they show or link to the file with [[File:…]] or [[Media:…]], also through
-     * a template. `mw backlinks` lists the links to its description page, written [[:File:…]].
+     * a template. `mw page backlinks` lists the links to its description page, written
+     * [[:File:…]].
      *
      * ## OPTIONS
      *
@@ -335,20 +335,11 @@ class Media extends Command
      */
     public function usage(array $args, array $assocArgs): void
     {
-        // `mw backlinks` on the file links table.
-        (new class ($this->cli) extends Backlinks {
-            protected const TABLE = 'imagelinks';
-            protected const FROM = 'il_from';
-            protected const DEFAULT_NAMESPACE = NS_FILE;
-
-            protected function conditions(Title $target): array
-            {
-                $target->inNamespace(NS_FILE) || Runner::error("Invalid file name '$target'.");
-                // MediaWiki 1.43 has no link targets for file links.
-                return isset(LinksMigration::$mapping[self::TABLE])
-                    ? parent::conditions($target) : ['il_to' => $target->getDBkey()];
-            }
-        })($args, $assocArgs);
+        $namespace = isset($assocArgs['namespace'])
+            ? $this->namespace((string) $assocArgs['namespace']) : null;
+        $pages = new LinkingPages($this->services(), $this->linksDatabase());
+        $rows = $pages->find('imagelinks', $args[0], $namespace, $this->limit($assocArgs));
+        Formatter::items($rows, $assocArgs, ['id', 'title'], ids: 'id');
     }
 
     /**

@@ -10,7 +10,7 @@ use MwCli\Runner;
 /**
  * Manages the CirrusSearch index.
  */
-class Search extends Command
+class Cirrussearch extends Command
 {
     /**
      * Sends the pages to the CirrusSearch index again.
@@ -36,9 +36,9 @@ class Search extends Command
      *
      * ## EXAMPLES
      *
-     *     mw search index --yes
-     *     mw search index --from-id=1 --to-id=100
-     *     mw search index --queue --yes
+     *     mw cirrussearch index --yes
+     *     mw cirrussearch index --from-id=1 --to-id=100
+     *     mw cirrussearch index --queue --yes
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -46,7 +46,7 @@ class Search extends Command
     public function index(array $args, array $assocArgs): void
     {
         if (!$this->services()->getExtensionRegistry()->isLoaded('CirrusSearch')) {
-            Runner::error('mw search index needs the CirrusSearch extension.');
+            Runner::error('mw cirrussearch index needs the CirrusSearch extension.');
         }
 
         $from = self::positiveInt($assocArgs, 'from-id');

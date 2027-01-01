@@ -87,7 +87,7 @@ class Config extends Command
      * : table, json, csv, yaml, ids or count.
      *
      * [--fields=<fields>]
-     * : Comma-separated fields to show: key, value.
+     * : Comma-separated fields to show: name, value.
      *
      * [--field=<field>]
      * : Prints only the value of this field.
@@ -95,7 +95,7 @@ class Config extends Command
      * ## EXAMPLES
      *
      *     mw config list
-     *     mw config list Upload --field=key
+     *     mw config list Upload --field=name
      *     mw config list Sitename Server --strict
      *
      * @param string[] $args
@@ -118,11 +118,11 @@ class Config extends Command
                 : array_filter($filters, static fn (string $filter): bool
                     => str_contains(strtolower($name), $filter)));
             if ($matches) {
-                $rows[] = ['key' => $name, 'value' => $value];
+                $rows[] = ['name' => $name, 'value' => $value];
             }
         }
         // A wiki has a few thousand settings, so they are cut here.
-        Formatter::items(array_slice($rows, 0, $limit), $assocArgs, ['key', 'value'], ids: 'key');
+        Formatter::items(array_slice($rows, 0, $limit), $assocArgs, ['name', 'value'], ids: 'name');
     }
 
     /**

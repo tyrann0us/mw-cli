@@ -4,11 +4,11 @@ Feature: Manage the CirrusSearch index
     Given a wiki
 
   Scenario: Index fails when CirrusSearch is not loaded
-    When I try "mw search index"
+    When I try "mw cirrussearch index"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw search index needs the CirrusSearch extension.
+      Error: mw cirrussearch index needs the CirrusSearch extension.
       """
 
   Scenario: Index validates options, confirms full reindex and runs ForceSearchIndex
@@ -58,24 +58,24 @@ Feature: Manage the CirrusSearch index
       echo "wfLoadExtension( 'CirrusSearch' );" >> LocalSettings.php
       """
     When I run "sh /tmp/load-cirrus.sh"
-    And I try "mw search index --from-id=0"
+    And I try "mw cirrussearch index --from-id=0"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: --from-id must be a positive number.
       """
-    When I try "mw search index --from-id=10 --to-id=5"
+    When I try "mw cirrussearch index --from-id=10 --to-id=5"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: --from-id cannot be greater than --to-id.
       """
-    When I run "echo n | mw search index"
+    When I run "echo n | mw cirrussearch index"
     Then STDOUT should not contain:
       """
       ForceSearchIndex:
       """
-    When I run "echo n | mw search index --from-id=2"
+    When I run "echo n | mw cirrussearch index --from-id=2"
     Then STDERR should contain:
       """
       Reindex every page from ID 2 on? [y/n]
@@ -84,18 +84,18 @@ Feature: Manage the CirrusSearch index
       """
       ForceSearchIndex:
       """
-    When I run "echo n | mw search index --to-id=5"
+    When I run "echo n | mw cirrussearch index --to-id=5"
     Then STDERR should contain:
       """
       Reindex every page up to ID 5? [y/n]
       """
-    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw search index --queue --yes"
+    When I try "MW_CLI_TEST_READ_ONLY=Maintenance mw cirrussearch index --queue --yes"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: The wiki is read-only: Maintenance.
       """
-    When I run "mw search index --yes"
+    When I run "mw cirrussearch index --yes"
     Then STDOUT should contain:
       """
       ForceSearchIndex: fromId=none toId=none queue=0
@@ -104,7 +104,7 @@ Feature: Manage the CirrusSearch index
       """
       Success: Reindexed the pages.
       """
-    When I run "mw search index --from-id=2 --to-id=10 --queue"
+    When I run "mw cirrussearch index --from-id=2 --to-id=10 --queue"
     Then STDOUT should contain:
       """
       ForceSearchIndex: fromId=2 toId=10 queue=1

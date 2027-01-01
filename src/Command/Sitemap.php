@@ -33,7 +33,7 @@ class Sitemap extends Command
      * [--dir=<dir>]
      * : Directory to write to. Default: sitemap in the wiki's directory.
      *
-     * [--url=<url>]
+     * [--url-path=<path>]
      * : URL path at which the web server serves the directory, e.g. /sitemap/. Needed with --dir.
      * Default: sitemap under $wgScriptPath.
      *
@@ -43,7 +43,7 @@ class Sitemap extends Command
      * ## EXAMPLES
      *
      *     mw sitemap generate
-     *     mw sitemap generate --dir=/var/www/html/sitemap --url=/sitemap/ --compress
+     *     mw sitemap generate --dir=/var/www/html/sitemap --url-path=/sitemap/ --compress
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -52,10 +52,10 @@ class Sitemap extends Command
     {
         $config = $this->services()->getMainConfig();
         $dir = $assocArgs['dir'] ?? null;
-        $url = $assocArgs['url'] ?? null;
+        $url = $assocArgs['url-path'] ?? null;
         // The index lists the files by URL, which mw can't guess for another directory.
         $dir !== null && $url === null
-            && Runner::error('--dir needs --url, the URL path of the directory.');
+            && Runner::error('--dir needs --url-path, the URL path of the directory.');
         $dir = $dir === null
             ? $this->cli->wikiPath() . '/sitemap'
             : $this->cli->absolutePath((string) $dir);

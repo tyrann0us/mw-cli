@@ -271,8 +271,8 @@ Feature: Read, edit and manage pages
       """
       1003
       """
-    # The pages have the same length, so the ID decides.
-    When I run "mw page list --prefix=1 --orderby=length --fields=length,id > /tmp/length && tail -n +2 /tmp/length | sort -cnu -k2,2 && wc -l < /tmp/length"
+    # The pages have the same size, so the ID decides.
+    When I run "mw page list --prefix=1 --orderby=size --fields=size,id > /tmp/size && tail -n +2 /tmp/size | sort -cnu -k2,2 && wc -l < /tmp/size"
     Then STDOUT should be:
       """
       1003
@@ -755,10 +755,10 @@ Feature: Read, edit and manage pages
       """
       Home
       """
-    When I run "mw page list --no-redirect --namespace=0 --orderby=length --order=desc --fields=title,length --format=csv"
+    When I run "mw page list --no-redirect --namespace=0 --orderby=size --order=desc --fields=title,size --format=csv"
     Then STDOUT should be like:
       """
-      title,length
+      title,size
       "Main Page",{id}
       Short,3
       """
@@ -768,10 +768,10 @@ Feature: Read, edit and manage pages
       Short
       Home
       """
-    When I run "mw page list --prefix=Short --fields=redirect,length,model --format=json"
+    When I run "mw page list --prefix=Short --fields=redirect,size,model --format=json"
     Then STDOUT should be:
       """
-      [{"redirect":false,"length":3,"model":"wikitext"}]
+      [{"redirect":false,"size":3,"model":"wikitext"}]
       """
     When I run "mw page list --prefix=Short --fields=touched,latest --format=csv"
     Then STDOUT should be like:
@@ -783,7 +783,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid orderby 'date'. Use one of: title, id, length, touched.
+      Error: Invalid orderby 'date'. Use one of: title, id, size, touched.
       """
     When I try "mw page list --order=up"
     Then STDERR should contain:
@@ -976,7 +976,7 @@ Feature: Read, edit and manage pages
       """
       52
       """
-    When I run "mw recent-changes --type=edit --by='Maintenance script' --format=count"
+    When I run "mw recent-changes list --type=edit --by='Maintenance script' --format=count"
     Then STDOUT should be:
       """
       51

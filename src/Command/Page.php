@@ -20,6 +20,7 @@ use MwCli\Command;
 use MwCli\ExitException;
 use MwCli\Format;
 use MwCli\Formatter;
+use MwCli\LinkingPages;
 use MwCli\Runner;
 use StatusValue;
 use stdClass;
@@ -337,7 +338,7 @@ class Page extends Command
      * : Only pages at most this long.
      *
      * [--orderby=<field>]
-     * : Sort by title (namespace, then title), id, length or touched. Default: title.
+     * : Sort by title (namespace, then title), id, size or touched. Default: title.
      *
      * [--order=<order>]
      * : asc or desc. Default: asc.
@@ -349,7 +350,7 @@ class Page extends Command
      * : table, json, csv, yaml, ids or count.
      *
      * [--fields=<fields>]
-     * : Comma-separated fields to show: id, title, namespace, redirect, length (in bytes), touched
+     * : Comma-separated fields to show: id, title, namespace, redirect, size (in bytes), touched
      * (last change, including cache updates), latest (revision ID) and model (content model).
      * Default: id, title.
      *
@@ -363,7 +364,7 @@ class Page extends Command
      *     mw page list --category=Fruit --namespace=Category --field=title
      *     mw page list --author=Spammer --namespace=0 --field=title
      *     mw page list --search='opening hours' --namespace=Help --field=title
-     *     mw page list --no-redirect --orderby=length --order=desc --limit=10 --fields=title,length
+     *     mw page list --no-redirect --orderby=size --order=desc --limit=10 --fields=title,size
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -423,7 +424,7 @@ class Page extends Command
                     'title' => $title->getPrefixedText(),
                     'namespace' => (int) $row->page_namespace,
                     'redirect' => (bool) $row->page_is_redirect,
-                    'length' => (int) $row->page_len,
+                    'size' => (int) $row->page_len,
                     'touched' => self::timestamp($row->page_touched),
                     'latest' => (int) $row->page_latest,
                     // Pages from before content models were stored use their title's default.
@@ -585,7 +586,7 @@ class Page extends Command
             'title' => ['page_namespace', 'page_title'],
             'id' => ['page_id'],
             // The ID breaks ties, so the order is the same on every run.
-            'length' => ['page_len', 'page_id'],
+            'size' => ['page_len', 'page_id'],
             'touched' => ['page_touched', 'page_id'],
         ];
         $orderBy = (string) ($assocArgs['orderby'] ?? 'title');
@@ -853,6 +854,93 @@ class Page extends Command
         $fields = ['link_namespace' => (string) $namespace, 'link_title' => $column];
         $info = ['tables' => [$table], 'fields' => $fields, 'joins' => []];
         return [$from, $info, 'link_namespace', 'link_title'];
+    }
+
+    /**
+     * Lists pages that link to a page.
+     *
+     * ## OPTIONS
+     *
+     * <title>
+     * : The page that is linked to.
+     *
+     * [--namespace=<ns>]
+     * : Only list pages in this namespace: a number (0 for main) or a name.
+     *
+     * [--limit=<n>]
+     * : List at most this many pages.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml, ids or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: id, title, namespace. Default: id, title.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw page backlinks Main_Page
+     *     mw page backlinks "Help:Contents" --namespace=Help --field=title
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function backlinks(array $args, array $assocArgs): void
+    {
+        $this->printLinkingPages('pagelinks', $args[0], $assocArgs);
+    }
+
+    /**
+     * Lists pages that transclude a page, usually a template.
+     *
+     * ## OPTIONS
+     *
+     * <title>
+     * : The transcluded page. Without a namespace it's a template (Infobox is Template:Infobox).
+     *
+     * [--namespace=<ns>]
+     * : Only list pages in this namespace: a number (0 for main) or a name.
+     *
+     * [--limit=<n>]
+     * : List at most this many pages.
+     *
+     * [--format=<format>]
+     * : table, json, csv, yaml, ids or count.
+     *
+     * [--fields=<fields>]
+     * : Comma-separated fields to show: id, title, namespace. Default: id, title.
+     *
+     * [--field=<field>]
+     * : Prints only the value of this field.
+     *
+     * ## EXAMPLES
+     *
+     *     mw page transclusions Infobox
+     *     mw page transclusions Template:Stub --format=count
+     *
+     * @param string[] $args
+     * @param array<string,string|bool> $assocArgs
+     */
+    public function transclusions(array $args, array $assocArgs): void
+    {
+        $this->printLinkingPages('templatelinks', $args[0], $assocArgs);
+    }
+
+    /**
+     * Lists the pages with an entry for the title in the links table.
+     *
+     * @param 'pagelinks'|'templatelinks' $table
+     * @param array<string,string|bool> $assocArgs
+     */
+    private function printLinkingPages(string $table, string $title, array $assocArgs): void
+    {
+        $namespace = isset($assocArgs['namespace'])
+            ? $this->namespace((string) $assocArgs['namespace']) : null;
+        $pages = new LinkingPages($this->services(), $this->linksDatabase());
+        $rows = $pages->find($table, $title, $namespace, $this->limit($assocArgs));
+        Formatter::items($rows, $assocArgs, ['id', 'title'], ids: 'id');
     }
 
     /**

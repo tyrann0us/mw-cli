@@ -9,7 +9,7 @@ Feature: List recent changes
     And I run "mw maint protect --reason=Vandalism Sandbox"
 
   Scenario: Recent changes are listed newest first
-    When I run "mw recent-changes --fields=type,action,comment,title,user"
+    When I run "mw recent-changes list --fields=type,action,comment,title,user"
     Then STDOUT should be:
       """
       type	action	comment	title	user
@@ -18,19 +18,19 @@ Feature: List recent changes
       edit		Update	Sandbox	Admin
       new		Create	Sandbox	Maintenance script
       """
-    When I run "mw recent-changes --limit=2 --format=ids"
+    When I run "mw recent-changes list --limit=2 --format=ids"
     Then STDOUT should be like:
       """
       {id} {id}
       """
-    When I run "mw recent-changes --limit=2 --format=csv --fields=id,title,namespace"
+    When I run "mw recent-changes list --limit=2 --format=csv --fields=id,title,namespace"
     Then STDOUT should be like:
       """
       id,title,namespace
       {id},Sandbox,0
       {id},Help:Intro,12
       """
-    When I run "mw recent-changes --limit=1 --format=yaml --fields=timestamp"
+    When I run "mw recent-changes list --limit=1 --format=yaml --fields=timestamp"
     Then STDOUT should contain:
       """
       timestamp: "20
@@ -41,18 +41,18 @@ Feature: List recent changes
       """
 
   Scenario: Recent changes can be filtered
-    When I run "mw recent-changes --by=admin --field=title"
+    When I run "mw recent-changes list --by=admin --field=title"
     Then STDOUT should be:
       """
       Help:Intro
       Sandbox
       """
-    When I run "mw recent-changes --type=edit --format=json --fields=title,type,revision"
+    When I run "mw recent-changes list --type=edit --format=json --fields=title,type,revision"
     Then STDOUT should be like:
       """
       [{"title":"Sandbox","type":"edit","revision":{id}}]
       """
-    When I run "mw recent-changes --type=new --namespace=Help --field=title"
+    When I run "mw recent-changes list --type=new --namespace=Help --field=title"
     Then STDOUT should be:
       """
       Help:Intro
@@ -65,17 +65,17 @@ Feature: List recent changes
       UPDATE recentchanges SET rc_deleted = 1 WHERE rc_log_type IS NOT NULL;
       """
     When I run "mw maint sql /tmp/hide.sql"
-    And I run "mw recent-changes --limit=3 --format=json --fields=type,title,namespace,action,revision,user,comment"
+    And I run "mw recent-changes list --limit=3 --format=json --fields=type,title,namespace,action,revision,user,comment"
     Then STDOUT should be like:
       """
       [{"type":"log","title":null,"namespace":null,"action":null,"revision":null,"user":"Maintenance script","comment":"Vandalism"},{"type":"new","title":"Help:Intro","namespace":12,"action":null,"revision":{id},"user":"Admin","comment":""},{"type":"edit","title":"Sandbox","namespace":0,"action":null,"revision":{id},"user":null,"comment":null}]
       """
-    When I run "mw recent-changes --by=Admin --field=title"
+    When I run "mw recent-changes list --by=Admin --field=title"
     Then STDOUT should be:
       """
       Help:Intro
       """
-    When I run "mw recent-changes --namespace=0 --field=type"
+    When I run "mw recent-changes list --namespace=0 --field=type"
     Then STDOUT should be:
       """
       edit
@@ -83,19 +83,19 @@ Feature: List recent changes
       """
 
   Scenario: Bad filters fail
-    When I try "mw recent-changes --type=delete"
+    When I try "mw recent-changes list --type=delete"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: Invalid type. Use one of: edit, new, log.
       """
-    When I try "mw recent-changes --limit=0"
+    When I try "mw recent-changes list --limit=0"
     Then the return code should be 1
     And STDERR should contain:
       """
       Error: --limit must be a positive number.
       """
-    When I try "mw recent-changes --by="
+    When I try "mw recent-changes list --by="
     Then STDERR should contain:
       """
       Error: --by needs a value.
