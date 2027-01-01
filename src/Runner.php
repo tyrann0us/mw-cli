@@ -258,9 +258,9 @@ class Runner
     }
 
     /**
-     * How many release tarballs in the cache and backups of `mw core update` to keep: `keep` in
-     * the config files, 3 by default, 0 for all. A setting of MW-CLI, not of a wiki, so an alias
-     * can't change it.
+     * How many release tarballs in the cache and backups of MediaWiki and of each extension and
+     * skin to keep: `keep` in the config files, 3 by default, 0 for all. A setting of MW-CLI, not
+     * of a wiki, so an alias can't change it.
      *
      * @internal
      */
