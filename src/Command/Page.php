@@ -1125,8 +1125,9 @@ class Page extends Command
      * Moves (renames) a page.
      *
      * Its talk page and the subpages of both move along, as on Special:MovePage by default,
-     * unless --no-talk or --no-subpages is given. A talk page that can't move stops the command
-     * before anything moves; a subpage that can't move gets a warning.
+     * unless --no-talk or --no-subpages is given. Asks for confirmation if subpages move along. A
+     * talk page that can't move stops the command before anything moves; a subpage that can't move
+     * gets a warning.
      *
      * ## OPTIONS
      *
@@ -1148,6 +1149,9 @@ class Page extends Command
      * [--no-subpages]
      * : Leave the subpages where they are.
      *
+     * [--yes]
+     * : Don't ask for confirmation before moving subpages.
+     *
      * ## EXAMPLES
      *
      *     mw page move Sandbox 'Help:Sandbox' --reason='Belongs in Help' --no-redirect
@@ -1165,9 +1169,17 @@ class Page extends Command
         $withTalk = ($assocArgs['talk'] ?? true) !== false;
         $moves = [[$move, $from, $to], ...($withTalk ? $this->talkMove($from, $to) : [])];
         $withSubpages = ($assocArgs['subpages'] ?? true) !== false;
+        $subpages = $withSubpages ? $this->subpageMoves($moves, $withTalk) : [];
+        $this->failIfReadOnly();
+        // Without those whose new title would be too long, which stay. MediaWiki can still refuse
+        // others, so "up to".
+        $count = count(array_filter(array_column($subpages, 1)));
+        $question = "Move page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}' with up "
+            . 'to ' . self::plural($count, 'subpage') . '?';
+        $count === 0 || Runner::confirm($question, $assocArgs);
         $this->runMoves(
             $moves,
-            $withSubpages ? $this->subpageMoves($moves, $withTalk) : [],
+            $subpages,
             $this->performer(),
             (string) ($assocArgs['reason'] ?? ''),
             ($assocArgs['redirect'] ?? true) !== false

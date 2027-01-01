@@ -544,8 +544,8 @@ class User extends Command
      * Renames a user account.
      *
      * The user page, the user talk page and their subpages move to the new name and leave
-     * redirects behind, as on Special:RenameUser by default. The rename log names the user from
-     * --user as the one who renamed the account.
+     * redirects behind, as on Special:RenameUser by default. Asks for confirmation if there are
+     * any. The rename log names the user from --user as the one who renamed the account.
      *
      * ## OPTIONS
      *
@@ -557,6 +557,9 @@ class User extends Command
      *
      * [--reason=<reason>]
      * : Reason for the rename log.
+     *
+     * [--yes]
+     * : Don't ask for confirmation before moving pages.
      *
      * ## EXAMPLES
      *
@@ -592,6 +595,17 @@ class User extends Command
         $hooks = $this->services()->getHookContainer();
         $allowed = $hooks->run('RenameUserAbort', [$user->getId(), $old, $new]);
         $allowed || Runner::error("An extension refused to rename user '$old'.");
+        $titles = $this->services()->getTitleFactory();
+        $oldPage = $titles->makeTitle(NS_USER, $old);
+        $newPage = $titles->makeTitle(NS_USER, $new);
+        $count = 0;
+        foreach ([$oldPage, $oldPage->getTalkPage()] as $page) {
+            $count += (int) $page->exists() + count($page->getSubpages());
+        }
+        // Some may not be able to move, see moveUserPages().
+        $pages = self::plural($count, 'page');
+        $question = "Rename user '$old' to '$new' and move up to $pages?";
+        $count === 0 || Runner::confirm($question, $assocArgs);
         $renamer = new RenameuserSQL($old, $new, $user->getId(), $performer, [
             'reason' => (string) ($assocArgs['reason'] ?? ''),
         ]);
@@ -601,9 +615,6 @@ class User extends Command
         $renamed || Runner::error("Renaming user '$old' failed.");
         // RenameuserSQL only renames the account. 1.43 has no RenameUserFactory, so the user
         // pages are moved here.
-        $titles = $this->services()->getTitleFactory();
-        $oldPage = $titles->makeTitle(NS_USER, $old);
-        $newPage = $titles->makeTitle(NS_USER, $new);
         $this->moveUserPages($performer, $oldPage, $newPage);
         $this->moveUserPages($performer, $oldPage->getTalkPage(), $newPage->getTalkPage());
         Runner::success("Renamed user '$old' to '$new'.");
@@ -794,10 +805,13 @@ class User extends Command
      * [--all]
      * : Delete all bot passwords of the user.
      *
+     * [--yes]
+     * : Don't ask for confirmation.
+     *
      * ## EXAMPLES
      *
      *     mw user bot-password delete Alice Importer
-     *     mw user bot-password delete Alice --all
+     *     mw user bot-password delete Alice --all --yes
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -821,6 +835,9 @@ class User extends Command
             $botPasswords[] = $store->getByCentralId($central, $name, IDBAccessObject::READ_LATEST)
                 ?? Runner::error("User '$userName' has no bot password '$name'.");
         }
+        $what = count($names) === 1 ? 'bot password' : 'bot passwords';
+        $question = "Delete $what " . self::quoted($names) . " of user '$userName'?";
+        $botPasswords && Runner::confirm($question, $assocArgs);
         foreach ($botPasswords as $botPassword) {
             $store->deleteBotPassword($botPassword);
             self::logBotPassword('delete', $user, $botPassword);
@@ -926,10 +943,13 @@ class User extends Command
      * [--reason=<reason>]
      * : Reason for the OATHAuth log.
      *
+     * [--yes]
+     * : Don't ask for confirmation.
+     *
      * ## EXAMPLES
      *
      *     mw user 2fa disable Alice
-     *     mw user 2fa disable Alice --reason='Lost device'
+     *     mw user 2fa disable Alice --reason='Lost device' --yes
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -949,6 +969,8 @@ class User extends Command
             );
             return;
         }
+        $question = "Disable two-factor authentication for user '{$user->getName()}'?";
+        Runner::confirm($question, $assocArgs);
         $performer = $this->performer();
         // OATHAuth logs the client of the change, an IP address on the web. A command has none, so
         // it names the performer, as OATHAuth's own maintenance script names itself.

@@ -438,7 +438,20 @@ Feature: Read, edit and manage pages
     When I run "echo a | mw page create Help:Foo && echo b | mw page create Help_talk:Foo"
     And I run "echo c | mw page create Help:Foo/Sub && echo d | mw page create Help_talk:Foo/Archive"
     And I run "echo e | mw page create Help:Foo/Taken && echo f | mw page create Help:Bar/Taken"
-    And I run "mw page move Help:Foo Help:Bar"
+    And I try "MW_CLI_TEST_READ_ONLY=Maintenance mw page move Help:Foo Help:Bar"
+    Then STDERR should contain:
+      """
+      Error: The wiki is read-only: Maintenance.
+      """
+    When I run "echo n | mw page move Help:Foo Help:Bar"
+    Then STDERR should contain:
+      """
+      Move page 'Help:Foo' to 'Help:Bar' with up to 3 subpages? [y/n]
+      """
+    And STDOUT should be:
+      """
+      """
+    When I run "mw page move Help:Foo Help:Bar --yes"
     Then STDOUT should be:
       """
       Moved page 'Help talk:Foo' to 'Help talk:Bar'.
@@ -456,7 +469,7 @@ Feature: Read, edit and manage pages
       d
       """
     # A talk page moves along a page, not a talk page along itself.
-    When I run "mw page move Help_talk:Bar Help_talk:Baz --no-redirect"
+    When I run "mw page move Help_talk:Bar Help_talk:Baz --no-redirect --yes"
     Then STDOUT should be:
       """
       Moved page 'Help talk:Bar/Archive' to 'Help talk:Baz/Archive'.
@@ -477,7 +490,7 @@ Feature: Read, edit and manage pages
     # The talk page doesn't exist, its subpage moves all the same.
     When I run "echo a | mw page create Help:Foo && echo b | mw page create Help_talk:Foo/Archive"
     And I run "echo c | mw page create Help:Foo/Sub && echo d | mw page create Help:Foo/Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part_Part"
-    And I run "mw page move Help:Foo Help:Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long"
+    And I run "mw page move --yes Help:Foo Help:Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long"
     Then STDOUT should contain:
       """
       Moved page 'Help talk:Foo/Archive' to 'Help talk:Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long/Archive'.
@@ -491,7 +504,7 @@ Feature: Read, edit and manage pages
       Warning: Page 'Help:Foo/Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part Part' wasn't moved: its new title would be too long.
       """
     # From a subject to a talk namespace, the subpages follow the page.
-    When I run "mw page move Help:Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long Help_talk:Bar"
+    When I run "mw page move --yes Help:Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long_Long Help_talk:Bar"
     Then STDOUT should be:
       """
       Moved page 'Help:Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long/Sub' to 'Help talk:Bar/Sub'.
@@ -508,7 +521,7 @@ Feature: Read, edit and manage pages
       """
     # Only the pages that moved already are left out.
     When I run "echo i | mw page create Help:Dup && echo j | mw page create Help:Dup/Sub"
-    And I run "mw page move Help:Dup Template:Dup/Sub"
+    And I run "mw page move Help:Dup Template:Dup/Sub --yes"
     Then STDOUT should be:
       """
       Moved page 'Help:Dup/Sub' to 'Template:Dup/Sub/Sub'.
