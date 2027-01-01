@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MwCli\Command;
 
+use MediaWiki\Api\ApiResult;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Revision\RevisionRecord;
 use MediaWiki\Title\TitleFormatter;
@@ -49,7 +50,8 @@ class Log extends Command
      * : table, json, csv, yaml, ids or count.
      *
      * [--fields=<fields>]
-     * : Comma-separated fields to show: id, timestamp, type, action, title, user, comment.
+     * : Comma-separated fields to show: id, timestamp, type, action, title, user, comment, params
+     * (details such as the new title of a moved page or the expiry of a block, as JSON in a table).
      * Default: id, timestamp, type, action, title, user.
      *
      * [--field=<field>]
@@ -60,6 +62,7 @@ class Log extends Command
      *     mw log list --limit=10
      *     mw log list --type=delete --by=Admin
      *     mw log list --page='User:Alice' --fields=timestamp,type,action,user,comment
+     *     mw log list --type=rights --fields=title,user,params --format=json
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -70,7 +73,7 @@ class Log extends Command
         $query = $dbr->newSelectQueryBuilder()
             ->select([
                 'log_id', 'log_timestamp', 'log_type', 'log_action', 'log_namespace', 'log_title',
-                'log_deleted', 'actor_name', 'comment_text',
+                'log_params', 'log_deleted', 'actor_name', 'comment_text',
             ])
             ->from('logging')
             ->join('actor', null, 'actor_id = log_actor')
@@ -81,12 +84,16 @@ class Log extends Command
         $count = $this->limitLatest($query, $assocArgs);
 
         $formatter = $this->services()->getTitleFormatter();
+        $defaultFields = ['id', 'timestamp', 'type', 'action', 'title', 'user'];
+        // Extensions format the details of their own logs, so run their code only for --fields=params.
+        $fields = Formatter::fields($assocArgs, $defaultFields, null);
+        $withParams = in_array('params', $fields, true);
         $rows = [];
         foreach ($query->fetchResultSet() as $row) {
             /** @var stdClass $row */
-            $rows[] = self::row($row, $formatter);
+            $rows[] = self::row($row, $formatter)
+                + ['params' => $withParams ? $this->params($row) : null];
         }
-        $defaultFields = ['id', 'timestamp', 'type', 'action', 'title', 'user'];
         Formatter::items($rows, $assocArgs, $defaultFields, $count, ids: 'id');
     }
 
@@ -130,6 +137,27 @@ class Log extends Command
                 $dbr->bitAnd('log_deleted', self::DELETED_ACTION) . ' = 0',
             ]);
         }
+    }
+
+    /**
+     * The details of an entry as MediaWiki's API shows them, or null if it has none or its action
+     * is hidden.
+     */
+    private function params(stdClass $row): ?object
+    {
+        if ((int) $row->log_deleted & self::DELETED_ACTION) {
+            return null;
+        }
+        $params = $this->services()->getLogFormatterFactory()->newFromRow($row)
+            ->formatParametersForApi();
+        // ApiResult repairs invalid UTF-8 in old entries, and drops the API's own metadata.
+        $result = new ApiResult(false);
+        $result->addValue(null, 'params', $params);
+        $params = (array) $result->getResultData('params', [
+            'Types' => ['AssocAsObject' => true],
+            'Strip' => 'all',
+        ]);
+        return $params ? (object) $params : null;
     }
 
     /**
