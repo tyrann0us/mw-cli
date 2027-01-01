@@ -304,7 +304,7 @@ class Translate extends Command
         CommentStoreComment $summary
     ): bool {
 
-        $updater = $this->services()->getPageUpdaterFactory()->newPageUpdater($title, $performer);
+        $updater = $this->pageUpdater($title, $performer);
         $content = $this->services()->getContentHandlerFactory()
             ->getContentHandler($title->getContentModel())
             ->unserializeContent($text);

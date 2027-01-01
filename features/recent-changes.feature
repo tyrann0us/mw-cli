@@ -100,3 +100,53 @@ Feature: List recent changes
       """
       Error: --by needs a value.
       """
+
+  Scenario: Edits by a user with the bot right are marked as bot edits
+    When I run "mw user create Robot robot@example.org && mw user add-group Robot bot"
+    And I run "mw maint sql --query='DELETE FROM recentchanges'"
+    And I run "echo 'Hello' | mw --user=Robot page create Foo"
+    And I run "mw --user=Robot search-replace Hello Bye --yes"
+    # MediaWiki marks log entries by itself.
+    And I run "mw --user=Robot page move Foo Bar"
+    And I run "echo 'Hello' | mw --user=Admin page update Bar"
+    And I run "echo 'Bye' | mw page update Bar"
+    And I run "mw maint sql --query='SELECT rc_title, rc_source, rc_bot FROM recentchanges ORDER BY rc_id'"
+    Then STDOUT should be:
+      """
+      stdClass Object
+      (
+          [rc_title] => Foo
+          [rc_source] => mw.new
+          [rc_bot] => 1
+      )
+      stdClass Object
+      (
+          [rc_title] => Foo
+          [rc_source] => mw.edit
+          [rc_bot] => 1
+      )
+      stdClass Object
+      (
+          [rc_title] => Sandbox
+          [rc_source] => mw.edit
+          [rc_bot] => 1
+      )
+      stdClass Object
+      (
+          [rc_title] => Foo
+          [rc_source] => mw.log
+          [rc_bot] => 1
+      )
+      stdClass Object
+      (
+          [rc_title] => Bar
+          [rc_source] => mw.edit
+          [rc_bot] => 0
+      )
+      stdClass Object
+      (
+          [rc_title] => Bar
+          [rc_source] => mw.edit
+          [rc_bot] => 0
+      )
+      """
