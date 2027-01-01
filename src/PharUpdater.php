@@ -130,6 +130,7 @@ final class PharUpdater
             if (!str_contains($runner, "public const VERSION = '$version';")) {
                 Runner::error("The download isn't version $version.");
             }
+            self::assertRuns($tmpPath, $version);
             // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Report below.
             if (!@rename($tmpPath, $pharPath)) {
                 Runner::error("Can't replace '$pharPath'.");
@@ -138,6 +139,25 @@ final class PharUpdater
             if (is_file($tmpPath)) {
                 unlink($tmpPath);
             }
+        }
+    }
+
+    /**
+     * Runs `mw cli version` of the new phar, with the PHP that runs this one. A release may need
+     * a newer PHP or an extension that is missing, and couldn't update itself again then. PHP may
+     * print deprecations around the version, so one line has to match, not the whole output.
+     */
+    private static function assertRuns(string $pharPath, string $version): void
+    {
+        function_exists('exec') || Runner::error("Can't test the download: exec() is disabled.");
+        $cmd = implode(' ', array_map('escapeshellarg', [PHP_BINARY, $pharPath, 'cli', 'version']));
+        exec("$cmd 2>&1", $output, $code);
+        if ($code !== 0 || !in_array("MW-CLI $version", $output, true)) {
+            Runner::error(
+                "MW-CLI $version doesn't run with PHP " . PHP_VERSION . ", so it wasn't installed. "
+                . "`mw cli version` ended with exit code $code and this output:\n"
+                . implode("\n", $output)
+            );
         }
     }
 
