@@ -255,6 +255,6 @@ class Cargo extends Command
     private function needsCargo(string $subcommand): void
     {
         $this->services()->getExtensionRegistry()->isLoaded('Cargo')
-            || Runner::error("mw cargo $subcommand needs the Cargo extension.");
+            || Runner::error("`mw cargo $subcommand` needs the Cargo extension.");
     }
 }

@@ -269,6 +269,10 @@ class Media extends Command
                 $title = $titles->makeTitle(NS_FILE, strtr($row['name'], ' ', '_'));
                 $files[$title->getPrefixedText()] = $title;
             }
+            if (!$files) {
+                Runner::warning('No files found.');
+                return;
+            }
             $all = self::plural(count($files), 'file');
             Runner::confirm("Regenerate all $all?", $assocArgs);
         }
@@ -294,8 +298,7 @@ class Media extends Command
             $done++;
             Runner::progress("$i/$total Regenerated '$name'.");
         }
-        $done === $total || Runner::error("Only regenerated $done of $total files.");
-        Runner::success("Regenerated $done of $total files.");
+        self::report('regenerated', $done, 0, $total, false);
     }
 
     /**
@@ -451,7 +454,7 @@ class Media extends Command
     ): ?string {
 
         if ($existing && empty($assocArgs['overwrite'])) {
-            return "'$target' already exists. Pass --overwrite to upload a new version.";
+            return "'$target' already exists. Use --overwrite to upload a new version.";
         }
         $other = "'$earlier' in this import is also uploaded as '$target'.";
         return $earlier === null ? null : $other;
@@ -509,25 +512,32 @@ class Media extends Command
                 ? Runner::line((string) $title?->getArticleID(IDBAccessObject::READ_LATEST))
                 : Runner::progress("Imported file '$shown' as '{$title?->getPrefixedText()}'.");
         }
-        self::report($imported, $skipped, count($plan), $porcelain);
+        self::report('imported', $imported, $skipped, count($plan), $porcelain);
     }
 
     /**
-     * Ends the import with the counts: an error if a file failed, otherwise a success message.
+     * Ends an import or a regeneration with the counts: an error if a file failed, otherwise a
+     * success message.
      */
-    private static function report(int $imported, int $skipped, int $total, bool $porcelain): void
-    {
-        $failed = $total - $skipped - $imported;
+    private static function report(
+        string $verb,
+        int $done,
+        int $skipped,
+        int $total,
+        bool $porcelain
+    ): void {
+
+        $failed = $total - $skipped - $done;
         $parts = array_filter([
             $failed ? "$failed failed" : '',
             $skipped ? "$skipped skipped" : '',
         ]);
         $details = $parts ? ' (' . implode(', ', $parts) . ')' : '';
-        $counts = "$imported of " . self::plural($total, 'file') . $details;
+        $counts = "$done of $total files$details";
         if ($failed) {
-            Runner::error($imported ? "Only imported $counts." : "No files imported$details.");
+            Runner::error($done ? "Only $verb $counts." : "No files $verb$details.");
         }
-        $porcelain || Runner::success("Imported $counts.");
+        $porcelain || Runner::success(ucfirst($verb) . " $counts.");
     }
 
     /**
@@ -554,7 +564,7 @@ class Media extends Command
                 => "A URL can't hold a user or password. Download the file and pipe it in with -.",
             // A URL such as https://example.org/download/ has no file name to take.
             $url && !isset($assocArgs['title']) && !str_contains($name, '.')
-                => "Pass --title with a file name.",
+                => 'Use --title with a file name.',
             !$local => null,
             !file_exists($path) => "File doesn't exist.",
             !is_file($path) => "It isn't a file.",
@@ -641,7 +651,8 @@ class Media extends Command
         $options += $proxy ? ['proxy' => $proxy] : [];
         $max = (int) UploadBase::getMaxUploadSize('url');
         $download = new Download($this->services()->getHttpRequestFactory(), $this->statusText(...));
-        return $download->toFile($url, $path, $options, $max);
+        $failed = $download->toFile($url, $path, $options, $max);
+        return $failed === null ? null : "Can't download it: $failed";
     }
 
     /**

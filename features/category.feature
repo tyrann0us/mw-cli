@@ -54,7 +54,7 @@ Feature: List and move categories, and the categories of a page
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid format. Use one of: table, json, csv, yaml, count.
+      Error: Invalid format 'ids'. Use one of: table, json, csv, yaml, count.
       """
     When I run "mw category list --prefix=Nothing --format=count"
     Then STDOUT should be:
@@ -89,7 +89,7 @@ Feature: List and move categories, and the categories of a page
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid format. Use one of: table, json, csv, yaml, count.
+      Error: Invalid format 'ids'. Use one of: table, json, csv, yaml, count.
       """
     When I run "mw page category list banana --limit=1 --field=title"
     Then STDOUT should be:

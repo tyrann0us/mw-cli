@@ -27,9 +27,8 @@ enum PageFormat: string
     public static function fromOption(array $assocArgs, array $xmlOnly, array $wikitextOnly): self
     {
         $value = (string) ($assocArgs['format'] ?? 'xml');
-        $formats = implode(', ', array_column(self::cases(), 'value'));
-        $format = self::tryFrom($value)
-            ?? Runner::error("Invalid format '$value'. Use one of: $formats.");
+        $formats = array_column(self::cases(), 'value');
+        $format = self::from(Command::known([$value], $formats, 'format')[0]);
         foreach ($format === self::Xml ? $wikitextOnly : $xmlOnly as $option) {
             isset($assocArgs[$option])
                 && Runner::error("--$option can't be used with --format={$format->value}.");

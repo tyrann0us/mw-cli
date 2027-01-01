@@ -91,7 +91,7 @@ class Help extends Command
         }
         $name = implode(' ', $words);
         echo 'usage: ', implode("\n   or: ", $lines), "\n\n",
-            "See 'mw help $name <command>' for more information on a specific command.\n";
+            "See `mw help $name <command>` for more information on a specific command.\n";
     }
 
     /**

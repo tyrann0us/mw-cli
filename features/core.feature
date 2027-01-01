@@ -29,7 +29,7 @@ Feature: Maintain the MediaWiki installation
     Then the return code should be 1
     And STDOUT should be:
       """
-      Error: This does not seem to be a MediaWiki installation. Pass --path=<path> or run mw inside one.
+      Error: This does not seem to be a MediaWiki installation. Use --path=<path> or run mw inside one.
       """
 
   # A stand-in for the Module:Version source on mediawiki.org, which MW_CLI_TEST_EXTDIST makes the
@@ -310,7 +310,7 @@ Feature: Maintain the MediaWiki installation
     And I try "mw --path=/tmp/mw-cli-download core download --force"
     Then STDERR should contain:
       """
-      Error: '/tmp/mw-cli-download' holds a wiki. Use mw core update to update it.
+      Error: '/tmp/mw-cli-download' holds a wiki. Use `mw core update` to update it.
       """
     When I run "echo changed > /tmp/mw-cli-download/index.php && mv /tmp/mw-cli-download/LocalSettings.php /tmp/mw-cli-download/notes.txt"
     And I run "sh /mw-cli/tests/docker/test-download ok --path=/tmp/mw-cli-download core download --version=1.42 --force"
@@ -339,7 +339,7 @@ Feature: Maintain the MediaWiki installation
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: MediaWiki 1.9 isn't a supported branch. Supported: 1.42, 1.43.
+      Error: MediaWiki 1.9 isn't a supported branch. Use one of: 1.42, 1.43.
       """
     When I try "mw --path=/etc/hostname core download"
     Then the return code should be 1
@@ -363,13 +363,13 @@ Feature: Maintain the MediaWiki installation
       """
 
     Examples:
-      | case     | error                                                                                                  |
-      | down     | Error: Can't look up the MediaWiki releases: Can't download it: can't connect to localhost.           |
-      | empty    | Error: Can't read the MediaWiki releases from mediawiki.org.                                           |
-      | insecure | Error: Can't download MediaWiki 1.43.99: Can't download it: it redirects to 'http://localhost/', which isn't secure. |
-      | loop     | Error: Can't download MediaWiki 1.43.99: Can't download it: it redirects too often, or nowhere.        |
-      | gone     | Error: Can't download MediaWiki 1.43.99: Can't download it: the server answered with HTTP status 404.  |
-      | short    | Error: Can't download MediaWiki 1.43.99: Can't download it: the connection ended early.                |
+      | case     | error                                                                                             |
+      | down     | Error: Can't look up the MediaWiki releases: can't connect to localhost.                          |
+      | empty    | Error: Can't read the MediaWiki releases from mediawiki.org.                                      |
+      | insecure | Error: Can't download MediaWiki 1.43.99: it redirects to 'http://localhost/', which isn't secure. |
+      | loop     | Error: Can't download MediaWiki 1.43.99: it redirects too often, or nowhere.                      |
+      | gone     | Error: Can't download MediaWiki 1.43.99: the server answered with HTTP status 404.                |
+      | short    | Error: Can't download MediaWiki 1.43.99: the connection ended early.                              |
 
   Scenario: A redirect to the release is followed
     When I run "sh /mw-cli/tests/docker/test-download redirect --path=/tmp/mw-cli-download core download"
@@ -406,7 +406,7 @@ Feature: Maintain the MediaWiki installation
     When I run "mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=T --admin-user=A"
     Then STDOUT should be:
       """
-      Success: The wiki in '/tmp/mw-cli-install' is installed already.
+      Success: The wiki in '/tmp/mw-cli-install' is already installed.
       """
 
   Scenario: An install that can't run is refused, and a failing installer is reported
@@ -415,7 +415,7 @@ Feature: Maintain the MediaWiki installation
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: '/tmp/mw-cli-install-empty' has no MediaWiki files. Run mw core download first.
+      Error: '/tmp/mw-cli-install-empty' has no MediaWiki files. Run `mw core download` first.
       """
     When I try "printf 'x\n' | mw --path=/tmp/mw-cli-install core install --url=http://localhost --title=' ' --admin-user=A"
     Then STDERR should contain:

@@ -138,10 +138,7 @@ class Formatter
         $fields = isset($assoc['field'])
             ? [(string) $assoc['field']]
             : array_map('trim', explode(',', (string) $assoc['fields']));
-        $unknown = $sample === null ? [] : array_diff($fields, array_keys($sample));
-        if ($unknown) {
-            Runner::error('Invalid field: ' . implode(', ', $unknown) . '.');
-        }
+        $sample === null || Command::known($fields, array_keys($sample), 'field');
         return $fields;
     }
 

@@ -194,12 +194,12 @@ class Smw extends Command
         // to check the setup, the pages and the query before it starts the script.
         // Until update.php has set up its tables, and while it runs, rebuildData.php does nothing
         // and exits with 0.
-        $update = "Semantic MediaWiki's setup is out of date: run 'mw core update-db' first, "
+        $update = "Semantic MediaWiki's setup is out of date: run `mw core update-db` first, "
             . 'or wait if an update is already running.';
         Setup::isValid(true) || Runner::error($update);
         $this->failIfReadOnly();
         $query = isset($assocArgs['query']) ? trim((string) $assocArgs['query']) : null;
-        $args && $query !== null && Runner::error('Give either titles or --query, not both.');
+        $args && $query !== null && Runner::error("--query can't be used with titles.");
         $query === '' && Runner::error('--query needs a value.');
         $titles = $this->existingPages($args);
         // rebuildData.php doesn't report query errors: it rebuilds only what the rest of the

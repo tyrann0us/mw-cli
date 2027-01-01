@@ -102,7 +102,7 @@ Feature: Install extensions and skins
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'https://extdist.wmflabs.org/dist/extensions/MwCliTestMissing.tar.gz': Can't download it:
+      Error: Can't download 'https://extdist.wmflabs.org/dist/extensions/MwCliTestMissing.tar.gz':
       """
     When I try "MW_CLI_TEST_EXTDIST=1 mw extension install MwCliTestCorrupt"
     Then the return code should be 1
@@ -175,13 +175,13 @@ Feature: Install extensions and skins
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension install MwCliTestHello --force --activate --branch=master"
     Then STDOUT should contain:
       """
-      Installing extension 'MwCliTestHello' (master).
-      Success: Activated extension 'MwCliTestHello'.
+      Installing extension 'MwCliTestHello' (master)...
+      Activated extension 'MwCliTestHello'.
       Success: Installed 1 of 1 extensions.
       """
     And STDERR should contain:
       """
-      Warning: Extension 'MwCliTestHello' may need database changes: run 'mw core update-db'.
+      Warning: Extension 'MwCliTestHello' may need database changes: run `mw core update-db`.
       """
     When I run "mw extension list --status=active --field=name"
     Then STDOUT should contain:
@@ -208,14 +208,14 @@ Feature: Install extensions and skins
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension install MwCliTestHello --force"
     Then STDERR should contain:
       """
-      Warning: Extension 'MwCliTestHello' may need database changes: run 'mw core update-db'.
+      Warning: Extension 'MwCliTestHello' may need database changes: run `mw core update-db`.
       """
 
   Scenario: Install and activate a skin
     When I run "MW_CLI_TEST_EXTDIST=1 mw skin install MwCliTestSkin --activate"
     Then STDOUT should contain:
       """
-      Success: Activated skin 'MwCliTestSkin'.
+      Activated skin 'MwCliTestSkin'.
       """
     When I run "mw skin list --status=active --field=name"
     Then STDOUT should contain:
@@ -289,7 +289,7 @@ Feature: Install extensions and skins
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension install /tmp/src/local.tar.gz https://extdist.wmflabs.org/dist/extensions/MwCliTestOther.tar.gz file:///tmp/src/git /tmp/src/dir"
     Then STDOUT should contain:
       """
-      Installing extension from '/tmp/src/local.tar.gz'.
+      Installing extension from '/tmp/src/local.tar.gz'...
       """
     And STDOUT should contain:
       """
@@ -297,14 +297,30 @@ Feature: Install extensions and skins
       """
     And STDERR should contain:
       """
-      Warning: Extension 'MwCliTestGit' needs its Composer dependencies: run 'composer install' in '/var/www/html/extensions/MwCliTestGit'.
+      Warning: Extension 'MwCliTestGit' needs its Composer dependencies: run `composer install` in '/var/www/html/extensions/MwCliTestGit'.
       """
     When I try "mw extension install file:///tmp/src/git --force --activate"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Extension 'MwCliTestGit' lacks the Composer dependencies it loads. Install it without --activate, then run 'composer install' in its directory.
+      Error: Extension 'MwCliTestGit' lacks the Composer dependencies it loads. Install it without --activate, then run `composer install` in '/var/www/html/extensions/MwCliTestGit' and activate it.
       """
+    When I try "mw extension activate MwCliTestGit"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Extension 'MwCliTestGit' lacks the Composer dependencies it loads. Run `composer install` in '/var/www/html/extensions/MwCliTestGit' first.
+      """
+    # With its dependencies there, it can be activated, but not replaced by a clone without them.
+    When I run "cd /var/www/html/extensions/MwCliTestGit && mkdir vendor && touch vendor/autoload.php"
+    And I run "mw extension activate MwCliTestGit"
+    And I try "mw extension install file:///tmp/src/git --force"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: The new version of extension 'MwCliTestGit' lacks the Composer dependencies it loads. Deactivate the extension and run this command again, then run `composer install` in '/var/www/html/extensions/MwCliTestGit' and activate it.
+      """
+    When I run "mw extension deactivate MwCliTestGit"
     When I run "mw extension list --status=inactive --field=name"
     Then STDOUT should contain:
       """
@@ -318,7 +334,7 @@ Feature: Install extensions and skins
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Active extensions require MwCliTestLocal. Use --activate.
+      Error: Active extensions require 'MwCliTestLocal'. Use --activate.
       """
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension install MwCliTestDependent --with-dependencies"
     Then STDOUT should contain:
@@ -328,8 +344,8 @@ Feature: Install extensions and skins
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension install MwCliTestDependent --force --with-dependencies --activate"
     Then STDOUT should contain:
       """
-      Success: Activated extension 'MwCliTestDependent'.
-      Success: Activated extension 'MwCliTestHello'.
+      Activated extension 'MwCliTestDependent'.
+      Activated extension 'MwCliTestHello'.
       Success: Installed 1 of 1 extensions.
       """
     # Archive links on code hosts redirect to the file.
@@ -344,7 +360,7 @@ Feature: Install extensions and skins
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'https://extdist.wmflabs.org/dist/redirect.php?to=insecure-MwCliTestHello.tar.gz': Can't download it: it redirects to 'http://extdist.wmflabs.org/dist/extensions/insecure-MwCliTestHello.tar.gz', which isn't secure.
+      Error: Can't download 'https://extdist.wmflabs.org/dist/redirect.php?to=insecure-MwCliTestHello.tar.gz': it redirects to 'http://extdist.wmflabs.org/dist/extensions/insecure-MwCliTestHello.tar.gz', which isn't secure.
       """
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension install https://extdist.wmflabs.org/dist/redirect.php?to=MwCliTestHello.tar.gz#top --force"
     Then STDOUT should contain:

@@ -13,7 +13,6 @@ use MwCli\Runner;
 use stdClass;
 use Wikimedia\Rdbms\DBConnectionError;
 use Wikimedia\Rdbms\DBError;
-use Wikimedia\Rdbms\DBQueryError;
 use Wikimedia\Rdbms\IMaintainableDatabase;
 use Wikimedia\Rdbms\IResultWrapper;
 
@@ -100,7 +99,8 @@ class Db extends Command
         $name = (string) $this->services()->getMainConfig()->get(MainConfigNames::DBname);
         $file = $args[0]
             ?? sprintf('%s-%s-%s.sql', $name, date('Y-m-d'), bin2hex(random_bytes(4)));
-        $dump->export($tables, $file) || Runner::error("Can't export the database to '$file'.");
+        $failed = $dump->export($tables, $file);
+        $failed === null || Runner::error("Can't export the database to '$file': $failed.");
         if ($file === '-') {
             return;
         }
@@ -157,14 +157,15 @@ class Db extends Command
             $name = (string) $this->services()->getMainConfig()->get(MainConfigNames::DBname);
             $question = "Import '$file' into the database '$name', replacing its tables?";
             Runner::confirm($question, $assocArgs);
-            $dump->import($path) || Runner::error("Can't import '$file'.");
+            $failed = $dump->import($path);
+            $failed === null || Runner::error("Can't import '$file': $failed.");
         } finally {
             $stdin && unlink($path);
         }
         // Cached data of the old rows, by their IDs, which new rows now take again: the object
         // cache, the parser cache and, on SQLite, the separate cache database.
         Runner::warning(
-            "The wiki's caches may still hold data of the replaced rows. Run mw cache flush, and "
+            "The wiki's caches may still hold data of the replaced rows. Run `mw cache flush`, and "
             . 'clear the object cache ($wgMainCacheType) if it is outside the database.'
         );
         Runner::success("Imported '$file' into the database '$name'.");
@@ -249,9 +250,7 @@ class Db extends Command
         try {
             $this->connection()->sourceStream($stream, null, $print, __METHOD__, $read);
         } catch (DBError $error) {
-            // A query error's message also holds the query and the calling function.
-            $text = $error instanceof DBQueryError ? $error->error : $error->getMessage();
-            Runner::error('The query failed: ' . rtrim($text, '.') . '.');
+            Runner::error('The query failed: ' . DatabaseDump::reason($error) . '.');
         }
     }
 
@@ -295,10 +294,7 @@ class Db extends Command
     {
         $limit = $this->limit($assocArgs);
         $unit = isset($assocArgs['size-format']) ? (string) $assocArgs['size-format'] : null;
-        if ($unit !== null && !isset(self::UNITS[$unit])) {
-            Runner::error("Invalid size format '$unit'. Use one of: "
-                . implode(', ', array_keys(self::UNITS)) . '.');
-        }
+        $unit === null || self::known([$unit], array_keys(self::UNITS), 'size format');
         $db = $this->connection();
         $type = $db->getType();
         $tables = $this->sizes($db) ?? Runner::error("Unsupported database type '$type'.");
@@ -463,7 +459,8 @@ class Db extends Command
     {
         $db = $this->connection();
         in_array($db->getType(), ['mysql', 'sqlite'], true)
-            || Runner::error('mw db export and import work with MySQL, MariaDB and SQLite.');
+            || Runner::error('`mw db export` and `mw db import` work with MySQL, MariaDB and '
+                . 'SQLite.');
         return new DatabaseDump($this->services()->getMainConfig(), $db);
     }
 

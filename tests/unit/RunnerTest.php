@@ -166,12 +166,12 @@ class RunnerTest extends TestCase
         foreach (
             [
             "'nope' is not a registered subcommand of 'page category'. "
-                . "See 'mw help page category' for available subcommands."
+                . "See `mw help page category` for available subcommands."
                 => [ 'page', 'category', 'nope' ],
             "'category-list' is not a registered subcommand of 'page'. "
-                . "See 'mw help page' for available subcommands." => [ 'page', 'category-list' ],
+                . "See `mw help page` for available subcommands." => [ 'page', 'category-list' ],
             "'categoryList' is not a registered subcommand of 'page'. "
-                . "See 'mw help page' for available subcommands." => [ 'page', 'categoryList' ],
+                . "See `mw help page` for available subcommands." => [ 'page', 'categoryList' ],
             ] as $message => $args
         ) {
             try {

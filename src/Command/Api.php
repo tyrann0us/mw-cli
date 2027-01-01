@@ -166,15 +166,15 @@ class Api extends Command
         );
         // These are for browsers: the API answers them as an anonymous user, or not at all.
         array_intersect_key($params, ['origin' => 1, 'crossorigin' => 1, 'callback' => 1])
-            && Runner::error("'mw api' runs without a browser, so it takes no --origin, "
+            && Runner::error("`mw api` runs without a browser, so it takes no --origin, "
                 . '--crossorigin or --callback.');
         isset($params['action'])
             && Runner::error('Give the module as the first argument, not as --action.');
         in_array($module, self::PASSWORD_MODULES, true) && Runner::error(
-            "The '$module' module takes a password, so 'mw api' doesn't run it."
+            "The '$module' module takes a password, so `mw api` doesn't run it."
         );
         // It would log nobody out, but extensions would still see a logout of --user.
-        $module === 'logout' && Runner::error("'mw api' has no session to log out of.");
+        $module === 'logout' && Runner::error("`mw api` has no session to log out of.");
         $params = ['action' => $module] + $params + ['format' => 'json'];
         // Only json and php take formatversion; xml warns about it.
         preg_match('/^(json|php)/', $params['format']) && $params += ['formatversion' => '2'];

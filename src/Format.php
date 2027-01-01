@@ -26,12 +26,8 @@ enum Format: string
      */
     public static function fromOption(array $assocArgs, ?array $allowed = null): self
     {
-        $allowed ??= self::cases();
-        $format = self::tryFrom((string) ($assocArgs['format'] ?? 'table'));
-        if ($format === null || !in_array($format, $allowed, true)) {
-            $names = implode(', ', array_column($allowed, 'value'));
-            Runner::error("Invalid format. Use one of: $names.");
-        }
-        return $format;
+        $value = (string) ($assocArgs['format'] ?? 'table');
+        $formats = array_column($allowed ?? self::cases(), 'value');
+        return self::from(Command::known([$value], $formats, 'format')[0]);
     }
 }

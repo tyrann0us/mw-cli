@@ -36,7 +36,7 @@ Feature: Show the configuration
     When I try "mw config get Sitename --format=yaml"
     Then STDERR should contain:
       """
-      Error: Invalid format. Use one of: var_export, json.
+      Error: Invalid format 'yaml'. Use one of: var_export, json.
       """
 
   Scenario: Settings are listed, filtered by name
@@ -177,7 +177,7 @@ Feature: Show the configuration
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: The change would make 'LocalSettings.php' invalid PHP, so it wasn't written: syntax error, unexpected
       """
     When I try "mw config set EnableUploads yes --raw"
     Then the return code should be 1

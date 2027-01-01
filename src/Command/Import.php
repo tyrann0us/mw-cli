@@ -183,10 +183,9 @@ class Import extends Command
             }
             $count++;
             $done = $exists ? 'Updated' : 'Created';
-            Runner::success("$done page '$name' (revision {$revision->getId()}).");
+            Runner::progress("$done page '$name' (revision {$revision->getId()}).");
         }
-        $total = count($edits);
-        Runner::success("Imported $count of " . self::plural($total, 'page') . '.');
+        Runner::success("Imported $count of " . count($edits) . ' pages.');
     }
 
     /**

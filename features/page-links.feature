@@ -100,7 +100,7 @@ Feature: List links between pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown type 'image'. Use one of: category, file, link, template.
+      Error: Invalid type 'image'. Use one of: link, template, file, category.
       """
     When I try "mw page links Nowhere"
     Then the return code should be 1

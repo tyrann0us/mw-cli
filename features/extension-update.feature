@@ -218,7 +218,7 @@ Feature: Update extensions and skins
     When I run "MW_CLI_TEST_EXTDIST=1 mw extension update --all"
     Then STDOUT should contain:
       """
-      Updating extension 'MwCliTestMaster' (master).
+      Updating extension 'MwCliTestMaster' (master)...
       """
     And STDOUT should contain:
       """
@@ -252,6 +252,24 @@ Feature: Update extensions and skins
     Then STDOUT should not contain:
       """
       "branch"
+      """
+    Given a file "/var/www/html/extensions/MwCliTestUp/gitinfo.json" with:
+      """
+      {"remoteURL": "https://gerrit-replica.wikimedia.org/r/mediawiki/extensions/MwCliTestUp", "headSHA1": "1111111222222233333334444444555555566666\n"}
+      """
+    When I run "MW_CLI_TEST_EXTDIST=1 mw extension update MwCliTestUp MwCliTestSame"
+    Then STDOUT should contain:
+      """
+      Extension 'MwCliTestSame' is up to date.
+      Updating extension 'MwCliTestUp' (
+      """
+    And STDOUT should contain:
+      """
+      Success: Updated 1 of 1 extensions.
+      """
+    And STDOUT should not contain:
+      """
+      Success: Extension
       """
     When I run "MW_CLI_TEST_EXTDIST=1 mw skin update MwCliTestUpSkin"
     Then STDOUT should contain:

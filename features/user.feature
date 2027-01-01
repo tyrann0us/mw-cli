@@ -58,7 +58,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown group 'nope'. Use one of: bot, bureaucrat,
+      Error: Invalid group 'nope'. Use one of: bot, bureaucrat,
       """
 
   Scenario: Create users
@@ -186,7 +186,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown groups 'nope', 'other'. Use one of:
+      Error: Invalid groups 'nope', 'other'. Use one of:
       """
     When I try "mw user add-group Nobody sysop"
     Then the return code should be 1
@@ -229,7 +229,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Pass --email, --real-name or --password.
+      Error: Use --email, --real-name or --password.
       """
     When I try "mw user update Alice --email=nope"
     Then STDERR should contain:
@@ -273,7 +273,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     When I run "mw user set-group Alice --yes"
     Then STDOUT should be:
@@ -305,7 +305,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: No answer on stdin. Pass --yes to run without confirmation.
+      Error: No answer on stdin. Use --yes to run without confirmation.
       """
     When I try "mw user delete Alice Bob --yes"
     Then the return code should be 1
@@ -576,7 +576,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw user 2fa disable needs the OATHAuth extension.
+      Error: `mw user 2fa disable` needs the OATHAuth extension.
       """
     When I try "MW_CLI_TEST_OATHAUTH=1 MW_CLI_TEST_READ_ONLY=Maintenance mw user 2fa disable Alice"
     Then the return code should be 1
@@ -733,7 +733,7 @@ Feature: Manage user accounts
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown grant 'nope'. Use one of:
+      Error: Invalid grant 'nope'. Use one of:
       """
     When I run "mw user bot-password create Alice Importer --grants=editpage,createeditmovepage"
     Then STDOUT should contain:

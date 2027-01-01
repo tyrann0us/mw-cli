@@ -87,7 +87,7 @@ class PackageTest extends TestCase
     public function testUninstallMissingPackageFails(): void
     {
         $this->expectException(ExitException::class);
-        $this->expectExceptionMessage("Package 'acme/missing' is not installed.");
+        $this->expectExceptionMessage("Package 'acme/missing' isn't installed.");
         Package::uninstall($this->dir, 'acme/missing');
     }
 

@@ -51,7 +51,7 @@ Feature: List, count and run the jobs in the job queue
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown job type 'nonsense'.
+      Error: Invalid job type 'nonsense'.
       """
 
   Scenario: Jobs run until the queue is empty, and a failed job fails the command

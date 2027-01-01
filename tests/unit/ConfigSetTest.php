@@ -19,7 +19,7 @@ class ConfigSetTest extends TestCase
     public function testFormatValueRejectsEmptyRaw(): void
     {
         $this->expectException(ExitException::class);
-        $this->expectExceptionMessage('Raw value cannot be empty.');
+        $this->expectExceptionMessage("Raw value can't be empty.");
         Config::formatValue('   ', true);
     }
 
@@ -109,7 +109,7 @@ class ConfigSetTest extends TestCase
                 $this->fail('Expected ExitException');
             } catch (ExitException $exception) {
                 $this->assertSame(
-                    'The end of the file is not at a top-level statement boundary. Use --anchor.',
+                    "The end of the file isn't at a top-level statement boundary. Use --anchor.",
                     $exception->getMessage()
                 );
             }
@@ -173,10 +173,14 @@ class ConfigSetTest extends TestCase
             [
                 ['nope', "Anchor 'nope' not found."],
                 ['$wgC =', "Anchor '\$wgC =' matched multiple lines."],
-                ['$wgInside =', "Anchor '\$wgInside =' is not at a top-level statement boundary."],
-                ['comment line', "Anchor 'comment line' is not at a top-level statement boundary."],
-                ['<html>', "Anchor '<html>' is not at a top-level statement boundary."],
-                ['$wgB =', "Setting 'wgA' is written later in the file."],
+                ['$wgInside =', "Anchor '\$wgInside =' isn't at a top-level statement boundary."],
+                ['comment line', "Anchor 'comment line' isn't at a top-level statement boundary."],
+                ['<html>', "Anchor '<html>' isn't at a top-level statement boundary."],
+                [
+                    '$wgB =',
+                    "Setting 'wgA' is written later in the file. Change it there, or use --anchor "
+                        . 'to add the new line after it.',
+                ],
             ] as [$anchor, $message]
         ) {
             try {
@@ -277,7 +281,7 @@ class ConfigSetTest extends TestCase
             );
             file_put_contents($file, "<?php\n\$wgSitename");
             $this->expectException(ExitException::class);
-            $this->expectExceptionMessage("The end of '$file' is not at a statement boundary.");
+            $this->expectExceptionMessage("The end of '$file' isn't at a statement boundary.");
             Config::withStatements($file, ['x();']);
         } finally {
             unlink($file);

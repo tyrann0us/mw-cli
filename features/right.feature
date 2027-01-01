@@ -27,7 +27,7 @@ Feature: List the rights of user groups
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Unknown group 'nope'. Use one of: *, autoconfirmed,
+      Error: Invalid group 'nope'. Use one of: *, autoconfirmed,
       """
     # A group removed from the config is known while it has members.
     Given a file "/tmp/retired.sql" with:

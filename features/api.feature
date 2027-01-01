@@ -69,13 +69,13 @@ Feature: Run Action API modules
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'mw api' runs without a browser, so it takes no --origin, --crossorigin or --callback.
+      Error: `mw api` runs without a browser, so it takes no --origin, --crossorigin or --callback.
       """
     When I try "mw api query --meta=userinfo --callback=show"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'mw api' runs without a browser, so it takes no --origin, --crossorigin or --callback.
+      Error: `mw api` runs without a browser, so it takes no --origin, --crossorigin or --callback.
       """
 
   Scenario: Api takes the module only as its first argument
@@ -142,17 +142,17 @@ Feature: Run Action API modules
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: The 'login' module takes a password, so 'mw api' doesn't run it.
+      Error: The 'login' module takes a password, so `mw api` doesn't run it.
       """
     When I try "mw api validatepassword --password=secret"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: The 'validatepassword' module takes a password, so 'mw api' doesn't run it.
+      Error: The 'validatepassword' module takes a password, so `mw api` doesn't run it.
       """
     When I try "mw --user=Admin api logout"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: 'mw api' has no session to log out of.
+      Error: `mw api` has no session to log out of.
       """

@@ -112,6 +112,7 @@ class User extends Command
             ) {
                 $known[] = $group;
             }
+            sort($known);
             self::known([$group], $known, 'group');
             $query->join('user_groups', null, 'ug_user = user_id')
                 ->where(['ug_group' => $group])
@@ -337,7 +338,7 @@ class User extends Command
         $changes = isset($assocArgs['email']) || isset($assocArgs['real-name'])
             || !empty($assocArgs['password']);
         if (!$changes) {
-            Runner::error('Pass --email, --real-name or --password.');
+            Runner::error('Use --email, --real-name or --password.');
         }
         $email = isset($assocArgs['email']) ? (string) $assocArgs['email'] : null;
         if ($email !== null && $email !== '' && !Sanitizer::validateEmail($email)) {
@@ -756,7 +757,9 @@ class User extends Command
         $grantsInfo = $this->services()->getGrantsInfo();
         $given = explode(',', (string) ($assocArgs['grants'] ?? ''));
         $given = array_filter(array_map('trim', $given));
-        $grants = self::known($given, $grantsInfo->getValidGrants(), 'grant');
+        $known = $grantsInfo->getValidGrants();
+        sort($known);
+        $grants = self::known($given, $known, 'grant');
         $store = $this->services()->getBotPasswordStore();
         if ($store->getByCentralId($central, $name, IDBAccessObject::READ_LATEST)) {
             Runner::error("User '{$user->getName()}' already has bot password '$name'.");
@@ -957,7 +960,7 @@ class User extends Command
     public function twoFaDisable(array $args, array $assocArgs): void
     {
         if (!$this->services()->getExtensionRegistry()->isLoaded('OATHAuth')) {
-            Runner::error('mw user 2fa disable needs the OATHAuth extension.');
+            Runner::error('`mw user 2fa disable` needs the OATHAuth extension.');
         }
         $this->failIfReadOnly();
         $user = $this->existing($args[0]);
@@ -1069,6 +1072,7 @@ class User extends Command
         $before = $manager->getUserGroups($user, IDBAccessObject::READ_LATEST);
         // A group removed from the config can still be removed from a user who has it.
         $known = $configuredOnly ? $manager->listAllGroups() : [...$manager->listAllGroups(), ...$before];
+        sort($known);
         return [$user, $before, self::known($args, $known, 'group')];
     }
 
@@ -1219,7 +1223,7 @@ class User extends Command
             $failed = $merge->delete($performer, [$context, 'msg']);
             // A failed page move is rare and not tested, so the warning is one statement.
             $unmoved = self::quoted(array_keys($failed));
-            $failed && Runner::warning("Couldn't move pages $unmoved; they stay where they are.");
+            $failed && Runner::warning("Can't move pages $unmoved; they stay where they are.");
             $name = $user->getName();
             Runner::success("Merged user '$name' into '{$target->getName()}' and deleted it.");
         }

@@ -95,7 +95,7 @@ Feature: Run Semantic MediaWiki queries
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Invalid format. Use one of: table, json, csv, yaml, count.
+      Error: Invalid format 'ids'. Use one of: table, json, csv, yaml, count.
       """
 
   # Runs in every job: the copy of LocalSettings.php without SMW covers this path in the SMW job too.
@@ -104,5 +104,5 @@ Feature: Run Semantic MediaWiki queries
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw smw ask needs Semantic MediaWiki 7 or later.
+      Error: `mw smw ask` needs Semantic MediaWiki 7 or later.
       """

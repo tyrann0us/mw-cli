@@ -8,13 +8,13 @@ Feature: Export and import translations of the Translate extension
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw translate export needs the Translate extension.
+      Error: `mw translate export` needs the Translate extension.
       """
     When I try "mw translate import /tmp/de.po"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw translate import needs the Translate extension.
+      Error: `mw translate import` needs the Translate extension.
       """
 
   Scenario: Translations are exported to a PO file and imported back
@@ -65,8 +65,8 @@ Feature: Export and import translations of the Translate extension
     When I run "MW_CLI_TEST_TRANSLATE=1 mw translate import /tmp/de.po --dry-run"
     Then STDOUT should be:
       """
-      Would update 'MediaWiki:Mainpage/de'.
-      Would update 'MediaWiki:Search/de'.
+      Would update page 'MediaWiki:Mainpage/de'.
+      Would update page 'MediaWiki:Search/de'.
       Success: 2 translations to be imported.
       """
     And STDERR should contain:
@@ -84,15 +84,15 @@ Feature: Export and import translations of the Translate extension
     Then the return code should be 1
     And STDOUT should be like:
       """
-      Updated 'MediaWiki:Mainpage/de' (revision {id}).
+      Updated page 'MediaWiki:Mainpage/de' (revision {id}).
       """
     And STDERR should contain:
       """
-      Warning: Can't save 'MediaWiki:Search/de':
+      Warning: Skipped page 'MediaWiki:Search/de':
       """
     And STDERR should contain:
       """
-      Error: Imported 1 translation, failed to save 1.
+      Error: Imported 1 translation, skipped 1 page.
       """
     When I run "mw maint sql --query='SELECT rc_title FROM recentchanges WHERE rc_bot = 1'"
     Then STDOUT should contain:
@@ -102,13 +102,24 @@ Feature: Export and import translations of the Translate extension
     When I run "MW_CLI_TEST_TRANSLATE=1 mw translate import - < /tmp/de.po"
     Then STDOUT should be like:
       """
-      Updated 'MediaWiki:Search/de' (revision {id}).
+      Updated page 'MediaWiki:Search/de' (revision {id}).
       Success: Imported 1 translation into message group 'mwcli' in 'de'.
       """
     When I run "MW_CLI_TEST_TRANSLATE=1 mw translate import /tmp/de.po"
     Then STDOUT should be:
       """
       Success: Imported 0 translations.
+      """
+    # Saving replaces the subst, which leaves the text as it was.
+    When I run "sed 's/Hauptseite/{{subst:ucfirst:hauptseite}}/' /tmp/de.po > /tmp/subst.po"
+    And I run "MW_CLI_TEST_TRANSLATE=1 mw translate import /tmp/subst.po"
+    Then STDERR should contain:
+      """
+      Warning: No change: page 'MediaWiki:Mainpage/de' would be saved with the same text.
+      """
+    And STDOUT should be:
+      """
+      Success: Imported 0 translations into message group 'mwcli' in 'de'.
       """
     # Translate marks a translation outdated through a tag, without !!FUZZY!! in its text. Its
     # export reads back as the same translation.

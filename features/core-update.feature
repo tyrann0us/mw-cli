@@ -236,7 +236,7 @@ Feature: Update MediaWiki
       """
     And STDERR should contain:
       """
-      bundles extensions/AbuseFilter, which is installed already. Use --force to replace its files with those of the release.
+      bundles extensions/AbuseFilter, which is already installed. Use --force to replace its files with those of the release.
       """
     And STDERR should contain:
       """

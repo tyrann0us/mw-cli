@@ -28,6 +28,7 @@ final class ExtensionInstaller
     private const UPDATES = ['available', 'none', 'unavailable'];
 
     /**
+     * @param Extensions $installed Reads the manifests.
      * @param bool $skins Skins (skin.json, wfLoadSkin) rather than extensions.
      * @param string $directory Where they are installed.
      * @param string $tmpDirectory $wgTmpDirectory, for the answers of mediawiki.org's API.
@@ -35,6 +36,7 @@ final class ExtensionInstaller
     private function __construct(
         private readonly Download $download,
         private readonly ExtensionRegistry $registry,
+        private readonly Extensions $installed,
         private readonly bool $skins,
         private readonly string $directory,
         private readonly string $tmpDirectory
@@ -48,7 +50,8 @@ final class ExtensionInstaller
         string $tmpDirectory
     ): self {
 
-        return new self($download, $registry, false, $directory, $tmpDirectory);
+        $installed = Extensions::extensions($registry, $directory);
+        return new self($download, $registry, $installed, false, $directory, $tmpDirectory);
     }
 
     public static function skins(
@@ -58,7 +61,8 @@ final class ExtensionInstaller
         string $tmpDirectory
     ): self {
 
-        return new self($download, $registry, true, $directory, $tmpDirectory);
+        $installed = Extensions::skins($registry, $directory);
+        return new self($download, $registry, $installed, true, $directory, $tmpDirectory);
     }
 
     /**
@@ -98,7 +102,7 @@ final class ExtensionInstaller
             $pinned = self::pins($names, $branch, $pinned);
             $manifests = $this->stageNames($names, $release, $staging, $isUpdate, $pinned);
             foreach (array_diff($sources, $names) as $source) {
-                Runner::progress("Installing {$this->kind()} from '$source'.");
+                Runner::progress("Installing {$this->kind()} from '$source'...");
                 [$name, $manifest] = $this->stage($source, null, $branch, $staging);
                 $manifests[$name] = $manifest;
             }
@@ -116,7 +120,8 @@ final class ExtensionInstaller
             // Without --activate, what active ones newly require stays unloaded.
             $unloaded = $withDependencies && !$activate ? $this->missing($live) : [];
             $unloaded === [] || Runner::error(
-                "Active {$this->kind()}s require " . implode(', ', $unloaded) . '. Use --activate.'
+                "Active {$this->kind()}s require '" . implode("', '", $unloaded)
+                . "'. Use --activate."
             );
             $this->checkLive($live, array_keys($manifests), "$staging/new");
             $update = $activate ? $this->settingsUpdate($all, $settings) : null;
@@ -125,7 +130,7 @@ final class ExtensionInstaller
         } finally {
             Package::removeDir($staging);
         }
-        $activate && $this->reportActivated($all);
+        $activate && $this->report('Activated', $this->notActive($all), 0);
         $count = count($manifests);
         $done = $isUpdate ? 'Updated' : 'Installed';
         Runner::success("$done $count of $count {$this->kind()}s.");
@@ -147,7 +152,7 @@ final class ExtensionInstaller
     {
         is_writable($settings) || Runner::error("Can't write '$settings'.");
         $names = $all ? $this->installedNames(false) : $names;
-        $this->isDone($all, $names, "All {$this->kind()}s are active already.")
+        $this->isDone($all, $names, "All {$this->kind()}s are already active.")
             || $this->activateNames($names, $settings);
     }
 
@@ -168,7 +173,7 @@ final class ExtensionInstaller
      */
     private function activateNames(array $names, string $settings): void
     {
-        $manifests = $this->installed($names);
+        $manifests = $this->installedManifests($names);
         foreach ($manifests as $name => $manifest) {
             $this->checkNotCopy((string) $name, $manifest);
         }
@@ -193,7 +198,7 @@ final class ExtensionInstaller
         $this->checkLive($new, [], '');
         $update = $this->settingsUpdate($new, $settings);
         $update === null || Config::write($settings, ...$update);
-        $this->reportActivated($manifests);
+        $this->report('Activated', $this->notActive($manifests), count($manifests));
         $this->warnAboutRest($new, $new);
     }
 
@@ -230,7 +235,7 @@ final class ExtensionInstaller
         string $settings
     ): array {
 
-        $manifests = $this->installed($all ? $this->installedNames(null) : $names);
+        $manifests = $this->installedManifests($all ? $this->installedNames(null) : $names);
         $kind = $this->kind();
         $dirs = [];
         foreach (array_keys($manifests) as $name) {
@@ -238,15 +243,14 @@ final class ExtensionInstaller
         }
         $rows = [];
         $pins = [];
+        $current = [];
         foreach ($this->updates($dirs, $branch) as $name => [$update, $from, $pinned]) {
             $pinned && $pins[$name] = $from;
             $all || $update !== null || Runner::error(
                 ucfirst($kind) . " '$name' can't be updated: it wasn't installed from "
                 . "mediawiki.org, or mediawiki.org has no download of it for $from."
             );
-            // A list for --dry-run has no other lines, so --format=json stays JSON.
-            $current = $update === '' && !$all && !$dryRun;
-            $current && Runner::success(ucfirst($kind) . " '$name' is up to date.");
+            $update === '' && $current[] = $name;
             $version = $manifests[$name]['version'] ?? null;
             $update === null || $update === '' || $rows[] = [
                 'name' => $name,
@@ -255,6 +259,8 @@ final class ExtensionInstaller
                 'branch' => $from,
             ];
         }
+        // A list for --dry-run has no other lines, so --format=json stays JSON.
+        $all || $dryRun || $this->reportCurrent($current, $rows === []);
         $all && !$dryRun && $rows === [] && Runner::success("All {$kind}s are up to date.");
         // One install, so that everything is checked before the first one is replaced.
         $dryRun || $rows === [] || $this->install(
@@ -268,6 +274,20 @@ final class ExtensionInstaller
             $pins
         );
         return $rows;
+    }
+
+    /**
+     * Says which are up to date: as success if there is nothing to update, or else as progress,
+     * as the update ends with a success message of its own.
+     *
+     * @param list<string> $names
+     */
+    private function reportCurrent(array $names, bool $isAll): void
+    {
+        foreach ($names as $name) {
+            $message = ucfirst($this->kind()) . " '$name' is up to date.";
+            $isAll ? Runner::success($message) : Runner::progress($message);
+        }
     }
 
     /**
@@ -288,9 +308,7 @@ final class ExtensionInstaller
         if (!$asked) {
             return $rows;
         }
-        $filter === null || in_array($filter, self::UPDATES, true) || Runner::error(
-            "Invalid --update '$filter'. Use one of: " . implode(', ', self::UPDATES) . '.'
-        );
+        $filter === null || Command::known([(string) $filter], self::UPDATES, '--update');
         $directory = realpath($this->directory);
         $dirs = [];
         foreach ($rows as $i => $row) {
@@ -378,7 +396,7 @@ final class ExtensionInstaller
      */
     private function deactivateNames(array $names, string $settings, ?string $defaultSkin): void
     {
-        $manifests = $this->installed($names);
+        $manifests = $this->installedManifests($names);
         $kind = $this->kind();
         $active = [];
         foreach ($manifests as $name => $manifest) {
@@ -397,9 +415,7 @@ final class ExtensionInstaller
             );
         }
         $active === [] || Config::write($settings, $contents, $updated);
-        foreach (array_keys($active) as $name) {
-            Runner::success("Deactivated $kind '$name'.");
-        }
+        $this->report('Deactivated', array_keys($active), count($manifests));
     }
 
     /**
@@ -439,14 +455,14 @@ final class ExtensionInstaller
             );
         }
         foreach (array_diff_key($this->registry->getAllThings(), $registered) as $other => $info) {
-            $json = json_decode((string) @file_get_contents((string) ($info['path'] ?? '')), true);
+            $json = Extensions::manifest((string) ($info['path'] ?? ''));
             $requires = is_array($json['requires'] ?? null) ? $json['requires'] : [];
             $needs = [
                 ...array_keys((array) ($requires['extensions'] ?? [])),
                 ...array_keys((array) ($requires['skins'] ?? [])),
             ];
             foreach (array_intersect($needs, array_keys($registered)) as $needed) {
-                Runner::error("'$other' requires '$needed'. Deactivate it first.");
+                Runner::error("'$other' requires '$needed'. Deactivate '$other' first.");
             }
         }
     }
@@ -457,7 +473,7 @@ final class ExtensionInstaller
      * @param list<string> $names
      * @return array<string,array<string,mixed>>
      */
-    private function installed(array $names): array
+    private function installedManifests(array $names): array
     {
         $manifests = [];
         foreach (array_unique($names) as $name) {
@@ -487,19 +503,12 @@ final class ExtensionInstaller
      */
     private function installedNames(?bool $active): array
     {
-        $file = $this->skins ? 'skin.json' : 'extension.json';
         $names = [];
-        foreach (glob("$this->directory/*/$file") ?: [] as $path) {
+        foreach ($this->installed->manifests() as $path => $manifest) {
             $name = basename(dirname($path));
             if (!self::isDirectoryName($name)) {
                 $dir = dirname($path);
                 Runner::warning("Skipped '$dir': mw can't load a directory named so.");
-                continue;
-            }
-            // A broken manifest is skipped, as `mw extension list` skips it.
-            $manifest = json_decode((string) @file_get_contents($path), true);
-            if (!is_array($manifest)) {
-                Runner::warning("Skipped '$path': it isn't valid JSON.");
                 continue;
             }
             $loaded = $active ? $this->isLoadedFrom($name) : $this->isLoaded($name, $manifest);
@@ -521,13 +530,13 @@ final class ExtensionInstaller
         foreach ($live as $name => $manifest) {
             // Extensions add their tables through this hook, which update.php runs.
             isset($manifest['Hooks']['LoadExtensionSchemaUpdates']) && Runner::warning(
-                "$kind '$name' may need database changes: run 'mw core update-db'."
+                "$kind '$name' may need database changes: run `mw core update-db`."
             );
         }
         foreach (array_diff_key($manifests, $live) as $name => $manifest) {
             $dir = "$this->directory/$name";
             self::lacksVendor($manifest, $dir) && Runner::warning(
-                "$kind '$name' needs its Composer dependencies: run 'composer install' in '$dir'."
+                "$kind '$name' needs its Composer dependencies: run `composer install` in '$dir'."
             );
         }
     }
@@ -542,12 +551,24 @@ final class ExtensionInstaller
     private function checkLive(array $live, array $staged, string $new): void
     {
         $this->checkDependencies($live);
+        $kind = $this->kind();
         foreach ($live as $name => $manifest) {
-            $dir = in_array($name, $staged, true) ? "$new/$name" : "$this->directory/$name";
-            self::lacksVendor($manifest, $dir) && Runner::error(
-                ucfirst($this->kind()) . " '$name' lacks the Composer dependencies it loads. "
-                . "Install it without --activate, then run 'composer install' in its directory."
-            );
+            $isNew = in_array($name, $staged, true);
+            $dir = "$this->directory/$name";
+            if (!self::lacksVendor($manifest, $isNew ? "$new/$name" : $dir)) {
+                continue;
+            }
+            $lacks = "$kind '$name' lacks the Composer dependencies it loads.";
+            Runner::error(match (true) {
+                !$isNew => ucfirst($lacks) . " Run `composer install` in '$dir' first.",
+                // Composer needs the new files in place, where an active one would already load
+                // them.
+                $this->isLoaded($name, $manifest) => "The new version of $lacks Deactivate the "
+                    . "$kind and run this command again, then run `composer install` in '$dir' "
+                    . 'and activate it.',
+                default => ucfirst($lacks) . ' Install it without --activate, then run '
+                    . "`composer install` in '$dir' and activate it.",
+            });
         }
     }
 
@@ -679,7 +700,7 @@ final class ExtensionInstaller
         }
         // The other active ones must accept the new versions too, if they need one of them.
         foreach (array_diff_key($this->registry->getAllThings(), $replaced) as $other => $info) {
-            $json = json_decode((string) @file_get_contents((string) ($info['path'] ?? '')), true);
+            $json = Extensions::manifest((string) ($info['path'] ?? ''));
             $requires = is_array($json['requires'] ?? null) ? $json['requires'] : [];
             $needs = array_intersect_key($requires, ['extensions' => 1, 'skins' => 1]);
             self::checkRequirements((string) $other, $needs, $credits);
@@ -704,18 +725,40 @@ final class ExtensionInstaller
     }
 
     /**
-     * Says which were activated, and which were active already.
+     * The names of those that weren't active when mw started. Warns about the others.
      *
      * @param array<string,array<string,mixed>> $manifests By name.
+     * @return list<string>
      */
-    private function reportActivated(array $manifests): void
+    private function notActive(array $manifests): array
+    {
+        $names = [];
+        foreach ($manifests as $name => $manifest) {
+            if ($this->isLoaded($name, $manifest)) {
+                Runner::warning(ucfirst($this->kind()) . " '$name' is already active.");
+                continue;
+            }
+            $names[] = $name;
+        }
+        return $names;
+    }
+
+    /**
+     * Says which of $total were activated or deactivated: one success message for one, or else a
+     * line each and one success message with the count. The others had a warning, so one that
+     * needed no change gets no success message.
+     *
+     * @param list<string> $names
+     * @param int $total 0 during an install, which ends with a success message of its own.
+     */
+    private function report(string $done, array $names, int $total): void
     {
         $kind = $this->kind();
-        foreach ($manifests as $name => $manifest) {
-            $loaded = $this->isLoaded($name, $manifest);
-            $loaded && Runner::warning(ucfirst($kind) . " '$name' is already active.");
-            $loaded || Runner::success("Activated $kind '$name'.");
+        foreach ($names as $name) {
+            $message = "$done $kind '$name'.";
+            $total === 1 ? Runner::success($message) : Runner::progress($message);
         }
+        $total > 1 && Runner::success("$done " . count($names) . " of $total {$kind}s.");
     }
 
     /**
@@ -727,7 +770,7 @@ final class ExtensionInstaller
     private function isLoaded(string $name, array $manifest): bool
     {
         // A new version can have another name: then the one loaded from its directory counts.
-        $file = "$this->directory/$name/" . ($this->skins ? 'skin.json' : 'extension.json');
+        $file = "$this->directory/$name/{$this->installed->file()}";
         $paths = array_column($this->registry->getAllThings(), 'path');
         return $this->registry->isLoaded(self::registeredName($name, $manifest))
             || in_array($file, $paths, true);
@@ -739,7 +782,7 @@ final class ExtensionInstaller
      */
     private function isLoadedFrom(string $name): bool
     {
-        $file = "$this->directory/$name/" . ($this->skins ? 'skin.json' : 'extension.json');
+        $file = "$this->directory/$name/{$this->installed->file()}";
         return in_array($file, array_column($this->registry->getAllThings(), 'path'), true);
     }
 
@@ -847,7 +890,7 @@ final class ExtensionInstaller
         foreach ($names === [] ? [] : $this->downloads($names, $branch, $staging, $pinned) as $name => $url) {
             $from = $pinned[$name] ?? $branch;
             $doing = $isUpdate ? 'Updating' : 'Installing';
-            Runner::progress("$doing {$this->kind()} '$name' ($from).");
+            Runner::progress("$doing {$this->kind()} '$name' ($from)...");
             $manifests[$name] = $this->stage($url, $name, null, $staging)[1];
             // MediaWiki's branch isn't recorded, so that it moves along with an upgrade.
             $from === self::defaultBranch()
@@ -977,7 +1020,7 @@ final class ExtensionInstaller
     {
         $work = "$staging/src-" . bin2hex(random_bytes(4));
         $this->fetchTo($work, $source, $name !== null, $branch);
-        $file = $this->skins ? 'skin.json' : 'extension.json';
+        $file = $this->installed->file();
         $root = Archive::root($work, $file) ?? $work;
         $manifest = $this->manifest($root, $source);
         $own = $manifest['name'] ?? null;
@@ -1062,9 +1105,8 @@ final class ExtensionInstaller
      */
     private function manifest(string $dir, string $source): array
     {
-        $file = $this->skins ? 'skin.json' : 'extension.json';
-        $json = json_decode((string) @file_get_contents("$dir/$file"), true);
-        return is_array($json) ? $json : Runner::error("'$source' has no valid $file.");
+        $file = $this->installed->file();
+        return Extensions::manifest("$dir/$file") ?? Runner::error("'$source' has no valid $file.");
     }
 
     /**
@@ -1094,6 +1136,6 @@ final class ExtensionInstaller
     private function fetch(string $url, string $file, int $timeout): void
     {
         $failed = $this->download->toFile($url, $file, ['timeout' => $timeout]);
-        $failed === null || Runner::error("'$url': $failed");
+        $failed === null || Runner::error("Can't download '$url': $failed");
     }
 }

@@ -278,7 +278,7 @@ class Page extends Command
             static fn (Title $talk): bool => $archive->hasArchivedRevisions($talk)
         );
         $question = count($titles) === 1
-            ? "Restore '{$titles[0]->getPrefixedText()}'?"
+            ? "Restore page '{$titles[0]->getPrefixedText()}'?"
             : 'Restore ' . count($titles) . ' pages?';
         // MediaWiki throws instead of returning a status when the wiki is read-only.
         $this->failIfReadOnly();
@@ -288,12 +288,12 @@ class Page extends Command
         foreach ($titles as $title) {
             $undelete = $factory->newUndeletePage($title->toPageIdentity(), $performer);
             $status = $undelete->undeleteUnsafe((string) ($assocArgs['reason'] ?? ''));
-            $this->checkStatus($status);
+            $name = $title->getPrefixedText();
+            $this->checkStatus($status, "Can't restore page '$name'");
             // One line: no test makes MediaWiki warn here.
             $status->isGood() || Runner::warning($this->statusText($status));
             // No value if a hook stopped the restore with a warning.
             $count = (int) ($status->getValue()[UndeletePage::REVISIONS_RESTORED] ?? 0);
-            $name = $title->getPrefixedText();
             $count > 0 || Runner::error("Page '$name' wasn't restored.");
             Runner::success("Restored page '$name' (" . self::plural($count, 'revision') . ').');
         }
@@ -591,13 +591,8 @@ class Page extends Command
         ];
         $orderBy = (string) ($assocArgs['orderby'] ?? 'title');
         $order = (string) ($assocArgs['order'] ?? 'asc');
-        if (!isset($columns[$orderBy])) {
-            Runner::error("Invalid orderby '$orderBy'. Use one of: "
-                . implode(', ', array_keys($columns)) . '.');
-        }
-        if (!in_array($order, ['asc', 'desc'], true)) {
-            Runner::error("Invalid order '$order'. Use one of: asc, desc.");
-        }
+        self::known([$orderBy], array_keys($columns), 'orderby');
+        self::known([$order], ['asc', 'desc'], 'order');
         return [$columns[$orderBy], strtoupper($order)];
     }
 
@@ -1077,7 +1072,7 @@ class Page extends Command
         );
         array_filter($files) && $this->failIfStorageReadOnly();
         $question = count($titles) === 1
-            ? "Delete '{$titles[0]->getPrefixedText()}'?"
+            ? "Delete page '{$titles[0]->getPrefixedText()}'?"
             : 'Delete ' . count($titles) . ' pages?';
         Runner::confirm($question, $assocArgs);
         $performer = $this->performer();
@@ -1086,11 +1081,13 @@ class Page extends Command
         $dbw = $this->services()->getConnectionProvider()->getPrimaryDatabase();
         foreach ($titles as $i => $title) {
             $page = $title->toPageIdentity();
+            $name = $title->getPrefixedText();
+            $problem = "Can't delete page '$name'";
             $status = null;
             // Not in a job, which MediaWiki uses for a long history. It commits after each batch of
             // revisions, so this can't be in an atomic section.
             $files[$i] || $this->checkStatus($factory->newDeletePage($page, $performer)
-                ->forceImmediate(true)->deleteUnsafe($reason));
+                ->forceImmediate(true)->deleteUnsafe($reason), $problem);
             if ($files[$i]) {
                 // MediaWiki leaves revisions above this number to a job. That job would run after the
                 // file is gone, and would delete the page again if it was restored in the meantime.
@@ -1105,10 +1102,10 @@ class Page extends Command
                 // (link tables, site stats, search index) still run then.
                 $dbw->startAtomic(__METHOD__, $dbw::ATOMIC_CANCELABLE);
                 try {
-                    $this->checkStatus($deletion->deleteUnsafe($reason));
+                    $this->checkStatus($deletion->deleteUnsafe($reason), $problem);
                     // A version whose stored file couldn't be moved is still deleted, with a warning.
                     $status = $files[$i]->deleteFile($reason, $performer);
-                    $this->checkStatus($status);
+                    $this->checkStatus($status, $problem);
                 } catch (ExitException $exception) {
                     $dbw->cancelAtomic(__METHOD__);
                     throw $exception;
@@ -1116,7 +1113,6 @@ class Page extends Command
                 $dbw->endAtomic(__METHOD__);
             }
             $status?->isGood() === false && Runner::warning($this->statusText($status));
-            $name = $title->getPrefixedText();
             Runner::success("Deleted page '$name'" . ($files[$i] ? ' and its file.' : '.'));
         }
     }
@@ -1223,26 +1219,35 @@ class Page extends Command
     {
         $title = $this->existing([$args[0]])[0];
         if (!isset($assocArgs['edit']) && !isset($assocArgs['move'])) {
-            Runner::error('Pass --edit or --move.');
+            Runner::error('Use --edit or --move.');
         }
         $expiry = self::expiry((string) ($assocArgs['expiry'] ?? 'infinity'));
         [$limit, $expiries] = $this->restrictions($title, $assocArgs, $expiry);
         $cascade = $this->services()->getRestrictionStore()->areRestrictionsCascading($title);
         $page = $this->services()->getWikiPageFactory()->newFromTitle($title);
-        $this->checkStatus($page->doUpdateRestrictions(
+        $status = $page->doUpdateRestrictions(
             $limit,
             $expiries,
             $cascade,
             (string) ($assocArgs['reason'] ?? ''),
             $this->performer()
-        ));
-        $now = array_map(
-            static fn (string $action, string $level): string => "$action=" . ($level ?: 'all'),
-            array_keys($limit),
-            $limit
         );
+        $this->checkStatus($status);
         $name = $title->getPrefixedText();
-        Runner::success("Protected page '$name': " . implode(', ', $now) . '.');
+        // The ID of the log entry, or null if there was nothing to change or a hook stopped it.
+        if ($status->getValue() === null) {
+            Runner::warning("No change: the protection of page '$name' stays as it is.");
+            return;
+        }
+        $now = [];
+        foreach ($limit as $action => $level) {
+            $end = $level === '' ? null : $expiries[$action];
+            $end = is_int($end) ? "@$end" : $end;
+            $forever = $end === null || $end === 'infinity';
+            $now[] = "$action=" . ($level ?: 'all')
+                . ($forever ? '' : ' until ' . self::timestamp($end));
+        }
+        Runner::success("Changed the protection of page '$name': " . implode(', ', $now) . '.');
     }
 
     /**
@@ -1266,10 +1271,7 @@ class Page extends Command
                 $expiries[$action] = $store->getRestrictionExpiry($title, $action);
                 continue;
             }
-            if (!is_string($level) || ($level !== 'all' && !in_array($level, $levels, true))) {
-                $allowed = implode(', ', $levels);
-                Runner::error("Invalid --$action level '$level'. Use all, $allowed.");
-            }
+            [$level] = self::known([(string) $level], ['all', ...$levels], "--$action level");
             $limit[$action] = $level === 'all' ? '' : $level;
             $expiries[$action] = $expiry;
         }
@@ -1306,7 +1308,7 @@ class Page extends Command
         }
         $total = count($titles);
         $count === $total
-            || Runner::error("Only purged $count of " . self::plural($total, 'page') . '.');
+            || Runner::error("Only purged $count of $total pages.");
     }
 
     /**

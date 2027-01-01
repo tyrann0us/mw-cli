@@ -138,11 +138,14 @@ class Redirect extends Command
                 // Checked again: a deletion has no edit conflict to stop it if the page or its
                 // target changed while the question waited.
                 $still = $this->brokenFix($title, $target) !== null;
-                $still && $this->checkStatus($this->services()->getDeletePageFactory()
-                    ->newDeletePage($title->toPageIdentity(), $performer)
-                    // Not in a job, which MediaWiki uses for a long history.
-                    ->forceImmediate(true)
-                    ->deleteUnsafe("Broken redirect to '{$target->getPrefixedText()}'"));
+                $still && $this->checkStatus(
+                    $this->services()->getDeletePageFactory()
+                        ->newDeletePage($title->toPageIdentity(), $performer)
+                        // Not in a job, which MediaWiki uses for a long history.
+                        ->forceImmediate(true)
+                        ->deleteUnsafe("Broken redirect to '{$target->getPrefixedText()}'"),
+                    "Can't delete page '{$title->getPrefixedText()}'"
+                );
                 $still && Runner::progress("$done.");
                 $fixed += (int) $still;
                 continue;
@@ -250,11 +253,7 @@ class Redirect extends Command
     {
         $types = self::TYPES;
         if (isset($assocArgs['type'])) {
-            $type = (string) $assocArgs['type'];
-            in_array($type, self::TYPES, true) || Runner::error(
-                "Invalid type '$type'. Use one of: " . implode(', ', self::TYPES) . '.'
-            );
-            $types = [$type];
+            $types = self::known([(string) $assocArgs['type']], self::TYPES, 'type');
         }
         $db = $this->services()->getConnectionProvider()->getReplicaDatabase();
         $titles = $this->services()->getTitleFactory();

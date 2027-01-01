@@ -56,7 +56,7 @@ class Config
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Runner::error() reports it.
         $ini = @parse_ini_file($file, true, INI_SCANNER_TYPED);
         if ($ini === false) {
-            Runner::error("Can't parse config file $file.");
+            Runner::error("Can't parse config file '$file'.");
         }
         // Remember where each path was set: a relative one is relative to that file, unless
         // it ends up in an SSH alias, which only resolve() knows after all files are merged.

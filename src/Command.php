@@ -110,7 +110,7 @@ abstract class Command
             return User::newSystemUser(User::MAINTENANCE_SCRIPT_USER, ['steal' => true])
                 ?? Runner::error("Can't create the '" . User::MAINTENANCE_SCRIPT_USER . "' user.");
         }
-        return $this->registeredUser($name) ?? Runner::error("Invalid user '$name'.");
+        return $this->registeredUser($name) ?? Runner::error("User '$name' doesn't exist.");
     }
 
     /**
@@ -158,38 +158,41 @@ abstract class Command
     }
 
     /**
-     * The names without duplicates, if all are known, or fails naming the unknown ones.
+     * The names without duplicates, if all are known, or fails naming the unknown ones and
+     * listing the known ones in the order given. Every option or argument with a fixed set of
+     * values is checked here, also those of the shared classes and enums.
      *
      * @param string[] $names
      * @param string[] $known
      * @param string $what What the names are, such as 'group'.
      * @return string[]
      */
-    protected static function known(array $names, array $known, string $what): array
+    public static function known(array $names, array $known, string $what): array
     {
         $unknown = array_diff($names, $known);
         if ($unknown) {
-            $known = array_unique($known);
-            sort($known);
             $what .= count($unknown) === 1 ? '' : 's';
-            $list = implode("', '", $unknown);
-            Runner::error("Unknown $what '$list'. Use one of: " . implode(', ', $known) . '.');
+            Runner::error("Invalid $what " . self::quoted($unknown) . '. Use one of: '
+                . implode(', ', array_unique($known)) . '.');
         }
         return array_values(array_unique($names));
     }
 
     /**
-     * Fails with MediaWiki's message if the status isn't OK.
+     * Fails with MediaWiki's message if the status isn't OK, after $problem, which says what
+     * failed. A command that changes several pages needs it: MediaWiki's message, such as "Edit
+     * conflict.", rarely names the page where the command stopped.
      *
      * A template, not StatusValue<mixed>: StatusValue only became generic after 1.43.
      *
      * @template T of StatusValue
      * @param T $status
      */
-    protected function checkStatus(StatusValue $status): void
+    protected function checkStatus(StatusValue $status, ?string $problem = null): void
     {
         if (!$status->isOK()) {
-            Runner::error($this->statusText($status));
+            $text = $this->statusText($status);
+            Runner::error($problem === null ? $text : "$problem: $text");
         }
     }
 
@@ -268,7 +271,7 @@ abstract class Command
         $move = $this->services()->getMovePageFactory()->newMovePage($fromTalk, $toTalk);
         $status = $move->isValidMove();
         $status->isOK() || Runner::error("Talk page '{$fromTalk->getPrefixedText()}' can't move: "
-            . $this->statusText($status) . ' Pass --no-talk to leave it.');
+            . $this->statusText($status) . ' Use --no-talk to leave it.');
         return [[$move, $fromTalk, $toTalk]];
     }
 
@@ -329,7 +332,10 @@ abstract class Command
     ): void {
 
         foreach ($moves as $index => [$move, $from, $to]) {
-            $this->checkStatus($move->move($performer, $reason, $redirect));
+            $this->checkStatus(
+                $move->move($performer, $reason, $redirect),
+                "Can't move page '{$from->getPrefixedText()}'"
+            );
             $index > 0 && Runner::progress(
                 "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
             );
@@ -372,15 +378,17 @@ abstract class Command
         ?int $baseRevision = null
     ): ?RevisionRecord {
 
+        $name = $this->services()->getTitleFormatter()->getPrefixedText($page);
+        $problem = "Can't save page '$name'";
         $updater = $this->pageUpdater($page, $performer);
         $baseRevision !== null && $updater->hasEditConflict($baseRevision)
-            && $this->checkStatus(StatusValue::newFatal('edit-conflict'));
+            && $this->checkStatus(StatusValue::newFatal('edit-conflict'), $problem);
         $updater->setContent(SlotRecord::MAIN, $content);
         $revision = $updater->saveRevision(
             CommentStoreComment::newUnsavedComment($summary),
             EDIT_AUTOSUMMARY | $flags
         );
-        $this->checkStatus($updater->getStatus());
+        $this->checkStatus($updater->getStatus(), $problem);
         return $revision;
     }
 
@@ -617,7 +625,7 @@ abstract class Command
         // SMW\Query\QueryProcessor is new in SMW 7.
         $loaded = $this->services()->getExtensionRegistry()->isLoaded('SemanticMediaWiki')
             && class_exists(QueryProcessor::class);
-        $loaded || Runner::error("$command needs Semantic MediaWiki 7 or later.");
+        $loaded || Runner::error("`$command` needs Semantic MediaWiki 7 or later.");
     }
 
     /**

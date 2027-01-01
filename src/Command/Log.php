@@ -105,10 +105,7 @@ class Log extends Command
             // '' is the list of all logs on Special:Log.
             $types = array_filter($this->services()->getMainConfig()->get(MainConfigNames::LogTypes));
             sort($types);
-            if (!in_array($assocArgs['type'], $types, true)) {
-                Runner::error("Unknown log type '{$assocArgs['type']}'. Use one of: "
-                    . implode(', ', $types) . '.');
-            }
+            self::known([(string) $assocArgs['type']], $types, 'log type');
             $query->andWhere(['log_type' => $assocArgs['type']]);
         }
         if (isset($assocArgs['by'])) {

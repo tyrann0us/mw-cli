@@ -7,8 +7,8 @@ namespace MwCli;
 use MediaWiki\Registration\ExtensionRegistry;
 
 /**
- * The installed extensions or skins, for `mw extension list` and `mw skin list`. Skins are
- * extensions too, as in MediaWiki's ExtensionRegistry.
+ * The installed extensions or skins and their manifests, for `mw extension` and `mw skin`. Skins
+ * are extensions too, as in MediaWiki's ExtensionRegistry.
  */
 final class Extensions
 {
@@ -31,6 +31,47 @@ final class Extensions
     public static function skins(ExtensionRegistry $registry, string $directory): self
     {
         return new self($registry, true, $directory);
+    }
+
+    /**
+     * The name of the manifest: skin.json or extension.json.
+     */
+    public function file(): string
+    {
+        return $this->skins ? 'skin.json' : 'extension.json';
+    }
+
+    /**
+     * The manifest at this path, or null if it can't be read or isn't valid JSON.
+     *
+     * @return array<string,mixed>|null
+     */
+    public static function manifest(string $path): ?array
+    {
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- The callers report it.
+        $manifest = json_decode((string) @file_get_contents($path), true);
+        return is_array($manifest) ? $manifest : null;
+    }
+
+    /**
+     * The manifests in the subdirectories of the directory, by path. A broken one is skipped with
+     * a warning.
+     *
+     * @return array<string,array<string,mixed>>
+     */
+    public function manifests(): array
+    {
+        $manifests = [];
+        foreach (glob(rtrim($this->directory, '/') . "/*/{$this->file()}") ?: [] as $path) {
+            $manifest = self::manifest($path);
+            if ($manifest === null) {
+                $problem = is_readable($path) ? "it isn't valid JSON" : "it can't be read";
+                Runner::warning("Skipped '$path': $problem.");
+                continue;
+            }
+            $manifests[$path] = $manifest;
+        }
+        return $manifests;
     }
 
     /**
@@ -75,17 +116,11 @@ final class Extensions
     private function inactive(): array
     {
         $rows = [];
-        $manifest = $this->skins ? 'skin.json' : 'extension.json';
-        foreach (glob(rtrim($this->directory, '/') . "/*/$manifest") ?: [] as $file) {
-            $text = @file_get_contents($file);
-            $json = json_decode((string) $text, true);
-            if (!is_array($json)) {
-                Runner::warning($text === false ? "Can't read '$file'." : "Invalid '$file'.");
-                continue;
-            }
-            $name = $json['name'] ?? null;
-            $name = is_string($name) && $name !== '' ? $name : basename(dirname($file));
-            $rows[$name] = self::row($name, ExtensionStatus::Inactive, ['path' => $file] + $json);
+        foreach ($this->manifests() as $path => $manifest) {
+            $name = $manifest['name'] ?? null;
+            $name = is_string($name) && $name !== '' ? $name : basename(dirname($path));
+            $credits = ['path' => $path] + $manifest;
+            $rows[$name] = self::row($name, ExtensionStatus::Inactive, $credits);
         }
         return $rows;
     }

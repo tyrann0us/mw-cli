@@ -8,7 +8,7 @@ Feature: Manage Cargo tables
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw cargo recreate needs the Cargo extension.
+      Error: `mw cargo recreate` needs the Cargo extension.
       """
 
   Scenario: Recreate a Cargo table from the pages that store data in it
@@ -96,7 +96,7 @@ Feature: Manage Cargo tables
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw cargo tables needs the Cargo extension.
+      Error: `mw cargo tables` needs the Cargo extension.
       """
     Given a file "/tmp/book-template.wiki" with:
       """

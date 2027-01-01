@@ -8,7 +8,7 @@ Feature: Manage the CirrusSearch index
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: mw cirrussearch index needs the CirrusSearch extension.
+      Error: `mw cirrussearch index` needs the CirrusSearch extension.
       """
 
   Scenario: Index validates options, confirms full reindex and runs ForceSearchIndex
@@ -68,7 +68,7 @@ Feature: Manage the CirrusSearch index
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: --from-id cannot be greater than --to-id.
+      Error: --from-id can't be greater than --to-id.
       """
     When I run "echo n | mw cirrussearch index"
     Then STDOUT should not contain:

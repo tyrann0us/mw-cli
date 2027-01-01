@@ -143,7 +143,7 @@ class Core extends Command
         // A wiki there is updated with `mw core update`, which keeps a backup. This also guards
         // against a --path that an SSH alias passes on, which names the remote wiki.
         is_file("$dir/LocalSettings.php") && Runner::error(
-            "'$dir' holds a wiki. Use mw core update to update it."
+            "'$dir' holds a wiki. Use `mw core update` to update it."
         );
         $empty = !is_dir($dir) || scandir($dir) === ['.', '..'];
         $empty || !empty($assocArgs['force'])
@@ -228,10 +228,10 @@ class Core extends Command
     {
         $dir = $this->cli->targetPath();
         is_file("$dir/maintenance/run.php") && is_file("$dir/includes/Defines.php")
-            || Runner::error("'$dir' has no MediaWiki files. Run mw core download first.");
+            || Runner::error("'$dir' has no MediaWiki files. Run `mw core download` first.");
         // Installed already is a success, so provisioning scripts can run it again.
         if (is_file("$dir/LocalSettings.php")) {
-            Runner::success("The wiki in '$dir' is installed already.");
+            Runner::success("The wiki in '$dir' is already installed.");
             return;
         }
         $title = (string) $assocArgs['title'];
@@ -641,7 +641,7 @@ class Core extends Command
         // files the release lacks, so the two versions would mix.
         foreach (array_keys(array_diff_key($after, $before)) as $key) {
             $force || !file_exists("$wiki/$key") || $problems[] = "MediaWiki $target bundles "
-                . "$key, which is installed already. Use --force to replace its files with those "
+                . "$key, which is already installed. Use --force to replace its files with those "
                 . 'of the release.';
         }
         foreach (ExtensionRegistry::getInstance()->getAllThings() as $name => $info) {
@@ -1038,8 +1038,8 @@ class Core extends Command
             ->getMaintenanceConnectionRef(DB_PRIMARY);
         $dump = new DatabaseDump($this->services()->getMainConfig(), $db);
         // The whole database, with tables that other wikis share, which update.php can change.
-        $dumped = $dump->export([], "$backup/database.sql");
-        $dumped || Runner::error("Can't back up the database: mysqldump failed.");
+        $failed = $dump->export([], "$backup/database.sql");
+        $failed === null || Runner::error("Can't back up the database: $failed.");
     }
 
     /**
@@ -1102,7 +1102,7 @@ class Core extends Command
                 || Release::branch($release) === $version
         );
         $branch !== [] || Runner::error(
-            "MediaWiki $version isn't a supported branch. Supported: "
+            "MediaWiki $version isn't a supported branch. Use one of: "
             . implode(', ', array_map(Release::branch(...), $releases)) . '.'
         );
         return end($branch);

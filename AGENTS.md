@@ -52,7 +52,7 @@ Constraints that follow from loading MediaWiki in the same process:
 
 Coverage must stay at 100%, so helpers are added together with their first caller. `@codeCoverageIgnore` is only for code that can't run by design, such as a method a parent class requires but nothing calls; tests cover everything else.
 
-`Command` holds small helpers that aren't tied to one topic, such as `namespace()`, `limit()`, `performer()` and `statusText()`. Larger logic that several commands share goes into a small final class in `src/` (outside `src/Command/`, so it isn't taken for a command), which the commands create with the services they need: `Groups` serves `user`, `group` and `right`. A closed set of option values that several commands share is a backed enum whose `fromOption()` checks the option and names the valid values, like `Format` for `--format`; an option of a single command keeps its values in a constant.
+`Command` holds small helpers that aren't tied to one topic, such as `namespace()`, `limit()`, `performer()` and `statusText()`. Larger logic that several commands share goes into a small final class in `src/` (outside `src/Command/`, so it isn't taken for a command), which the commands create with the services they need: `Groups` serves `user`, `group` and `right`. A closed set of option values that several commands share is a backed enum whose `fromOption()` checks the option and names the valid values, like `Format` for `--format`; an option of a single command keeps its values in a constant. Both check the value with `Command::known()`, which words the error for all of them.
 
 Write commands take their actor from `Command::performer()`. List commands read `--limit` with `Command::limit()` and apply it in the database query where there is one. Commands that pass their arguments on unchanged use `Runner::rawArgs()`.
 
@@ -88,7 +88,10 @@ Planned and finished work is tracked in the GitHub project https://github.com/us
 Commands look and behave alike, so a new command follows the existing ones:
 
 - Help comes from the method docblock in the existing layout (`## OPTIONS`, `## EXAMPLES`). Subcommands are sorted by name.
-- Success messages name the object and say what happened: `Created page 'X' (revision N).`, `Deleted user 'X'.`, `Added user 'X' to group 'sysop'.` Warnings and errors are full sentences that end with a period, and quote names in single quotes.
+- Success messages name the object and say what happened: `Created page 'X' (revision N).`, `Deleted user 'X'.`, `Added user 'X' to group 'sysop'.` Warnings and errors are full sentences that end with a period.
+- Names of objects are in single quotes. Commands are in backticks, e.g. `` run `mw core update-db` ``, also those of other tools, such as `` `composer install` ``.
+- An error at which a run over several pages stops names the page: `Can't save page 'X': <reason>`.
+- A run over several objects prints a progress line for each and one success message with the count, always in the plural after "of": `Imported 1 of 1 files.` Commands that take several pages or users by name, such as `page delete`, print a success message for each instead.
 - Lists go through `Formatter::items()` with `--format`, `--fields`, `--field` and `--limit`; one record goes through `Formatter::item()`.
 - MediaWiki's own error messages go through `Command::statusText()`, so they come out in English.
 - Check everything before the first write. MediaWiki commits even when a command ends with `Runner::error()`, so a command that stops halfway must not leave anything half done.
