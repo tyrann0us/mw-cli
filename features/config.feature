@@ -185,3 +185,40 @@ Feature: Show the configuration
       """
       true
       """
+
+  Scenario Outline: A boolean, null or a number needs --raw if the setting isn't a string
+    When I try "mw config set <name> <value>"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: 'wg<name>' isn't a string now, and '<value>' would be stored as one. Pass PHP code such as true, false, null or a number with --raw.
+      """
+    When I run "cmp /var/www/html/LocalSettings.php /var/www/LocalSettings.php.snapshot"
+    And I run "mw config set <name> <code> --raw"
+    And I run "mw config get <name>"
+    Then STDOUT should be:
+      """
+      <shown>
+      """
+
+    Examples:
+      | name          | value | code  | shown |
+      | EnableUploads | FALSE | FALSE | false |
+      | EnableUploads | no    | false | false |
+      | ReadOnly      | null  | null  | NULL  |
+      | MainCacheType | false | 0     | 0     |
+      | MainCacheType | -1    | -1    | -1    |
+
+  # $wgCacheDirectory is false until it is set.
+  Scenario: Other strings are set without --raw
+    When I run "mw config set Sitename true"
+    And I run "mw config set MetaNamespace 1984"
+    And I run "mw config set CacheDirectory /tmp/x"
+    And I run "mw config list Sitename MetaNamespace CacheDirectory --strict --format=csv"
+    Then STDOUT should be:
+      """
+      key,value
+      wgCacheDirectory,/tmp/x
+      wgMetaNamespace,1984
+      wgSitename,true
+      """

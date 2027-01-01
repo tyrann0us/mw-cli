@@ -56,6 +56,15 @@ case "$1" in
     mismatch) echo changed >> archive ;;
     corrupt) echo invalid > bad; cat ok bad > archive
         openssl dgst -sha384 -sign ../sign.pem -out sig bad; cat ok sig > signature ;;
+    # Phars that hold version 1.0.1 but fail to start, or print another version.
+    broken | other)
+        php -d phar.readonly=0 -- ../1.0.1.phar "$1" <<'PHP'
+<?php
+$code = $argv[2] === 'broken' ? "echo 'Needs a newer PHP.'; exit(3);" : "echo 'MW-CLI 1.0.2';";
+(new Phar($argv[1]))->setStub("<?php $code __HALT_COMPILER();");
+PHP
+        cat ok ../1.0.1.phar > archive
+        openssl dgst -sha384 -sign ../sign.pem -out sig ../1.0.1.phar; cat ok sig > signature ;;
 esac
 openssl s_server -quiet -accept 127.0.0.1:18443 -cert ../cert.pem -key ../key.pem -HTTP &
 server=$!
@@ -75,6 +84,14 @@ case "$1" in
         chmod 1777 .
         chmod 0777 mw.phar
         update setpriv --bounding-set=-fowner
+        ;;
+    broken | other)
+        code=0
+        update || code=$?
+        # The installed version stays, and the temporary file doesn't.
+        ./mw.phar cli version
+        find . -maxdepth 1 -name '*phar' -printf '%f\n' | sort
+        exit "$code"
         ;;
     *) update ;;
 esac

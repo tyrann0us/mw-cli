@@ -1,9 +1,12 @@
 #!/bin/sh
 # Runs mw from a test phar whose release URLs point at a local HTTPS server, for
-# `mw core download`, which needs no wiki and so can't use the test wiki's MW_CLI_TEST_EXTDIST.
+# `mw core download` and `mw cli package install`, which need no wiki and so can't use the test
+# wiki's MW_CLI_TEST_EXTDIST.
 # Usage: test-download <case> <mw arguments>...
 # The server lists the releases 1.42.9 and 1.43.99 and serves those and 1.43.98, unsigned: mw runs
-# without gpgv, with only PHP's directory on the PATH. Cases change one response:
+# without gpgv or Composer, with only PHP's directory on the PATH. It also serves package.zip, a
+# command package without a name. Cases change the response for 1.43.99, redirect and insecure also
+# the one for package.zip:
 # down (no server), redirect, insecure (redirect to http), loop (endless redirect),
 # gone (HTTP 404), short (a body shorter than its Content-Length), empty (a release list
 # without releases).
@@ -43,12 +46,18 @@ done
 lua='releases[\"1.42.9\"] = \"2026-01-01\"\nreleases[\"1.43.99\"] = \"2026-02-01\"'
 [ "$case" = empty ] && lua='return {}'
 { ok; printf '{"query":{"pages":[{"revisions":[{"slots":{"main":{"content":"%s"}}}]}]}}' "$lua"; } > public/versions
+php -r '(new PharData("package.zip", 0, null, Phar::ZIP))->addFromString("composer.json", "{}");'
+{ ok; cat package.zip; } > public/package.zip
 tarball=public/releases/1.43/mediawiki-1.43.99.tar.gz
 case "$case" in
     redirect)
         mv "$tarball" public/archive
-        printf 'HTTP/1.1 302 Found\r\nLocation: /archive\r\n\r\n' > "$tarball" ;;
-    insecure) printf 'HTTP/1.1 302 Found\r\nLocation: http://localhost/\r\n\r\n' > "$tarball" ;;
+        printf 'HTTP/1.1 302 Found\r\nLocation: /archive\r\n\r\n' > "$tarball"
+        mv public/package.zip public/package
+        printf 'HTTP/1.1 302 Found\r\nLocation: /package\r\n\r\n' > public/package.zip ;;
+    insecure)
+        printf 'HTTP/1.1 302 Found\r\nLocation: http://localhost/\r\n\r\n' > "$tarball"
+        cp "$tarball" public/package.zip ;;
     loop) printf 'HTTP/1.1 302 Found\r\nLocation: %s/releases/1.43/mediawiki-1.43.99.tar.gz\r\n\r\n' "$base" > "$tarball" ;;
     gone) printf 'HTTP/1.1 404 Not Found\r\n\r\n' > "$tarball" ;;
     short) printf 'HTTP/1.1 200 OK\r\nContent-Length: 99999\r\n\r\ncut' > "$tarball" ;;

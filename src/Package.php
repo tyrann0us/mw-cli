@@ -443,7 +443,13 @@ final class Package
         @mkdir($tmp, 0755, true);
         try {
             $file = $zip;
-            if (preg_match('#^[a-z][a-z0-9+.-]*://#i', $zip)) {
+            if (preg_match('#^https://#i', $zip)) {
+                $file = "$tmp.zip";
+                // Unlike copy(), Download refuses a redirect to plain http. It wants the scheme
+                // in lower case.
+                $error = (new Download(null))->toFile('https' . substr($zip, 5), $file);
+                $error === null || Runner::error("Can't download '$zip': $error");
+            } elseif (preg_match('#^file://#i', $zip)) {
                 $file = "$tmp.zip";
                 // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Runner::error() reports it.
                 @copy($zip, $file) || Runner::error("Can't download '$zip'.");
