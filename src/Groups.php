@@ -10,6 +10,8 @@ use Wikimedia\Rdbms\IReadableDatabase;
 /**
  * User groups: which exist, who is in them and what they grant. Used by `mw user`, `mw group`
  * and `mw right`.
+ *
+ * @internal
  */
 final class Groups
 {

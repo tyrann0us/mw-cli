@@ -12,6 +12,8 @@ use Wikimedia\Rdbms\IDBAccessObject;
 /**
  * An upload of a file on disk (a local file, or a copy of stdin or a download) through
  * MediaWiki's upload checks, for `mw media import`.
+ *
+ * @internal
  */
 final class FileUpload extends UploadBase
 {

@@ -51,6 +51,14 @@ $ mw @prod search-replace '[[Old page]]' '[[New page]]' --dry-run
 
 `mw help` lists all commands, and `mw help <command>` shows the options and examples of one. The [command reference](commands.html) has the same text for every command.
 
+### Wiki farms
+
+MW-CLI doesn't support wiki farms, where several wikis share one code base. A command works on the wiki that `LocalSettings.php` picks on the command line when no wiki is named, usually the farm's default. `mw site info` shows which one that is. `--wiki` fails with an error, but `mw maint` passes it to MediaWiki's own scripts after `--`:
+
+```console
+$ mw maint showJobs -- --wiki=wiki2
+```
+
 ## Aliases and remote wikis
 
 MW-CLI reads `~/.mw/config.ini` and the nearest `mw.ini` in the current directory or above. A section whose name starts with `@` is an alias:
@@ -63,6 +71,14 @@ user = Admin
 ```
 
 With `ssh`, MW-CLI runs the command on that host through the `mw` installed there.
+
+The remote `mw` must be on the `PATH` of a non-interactive shell, which can differ from the one you get after logging in. Test it with:
+
+```console
+$ ssh -p 2222 deploy@wiki.example.org mw cli version
+```
+
+If the shell doesn't find `mw`, link it into a directory that is on that `PATH`, often `/usr/local/bin`.
 
 Outside a section, `keep` sets how many release tarballs `~/.mw/cache/` keeps and how many backups of `mw core update` stay in `~/.mw/backups/` for each wiki. The default is 3; `0` keeps everything:
 
@@ -155,6 +171,20 @@ A MediaWiki extension adds commands with the `MwCliCommands` hook in its `extens
 ```
 
 The handler gets `array &$commands` and adds its commands, for example `$commands['my-cmd'] = self::class;`. MW-CLI knows these commands only after MediaWiki has loaded, so `mw help` doesn't list them. `mw help my-cmd` shows the help of one.
+
+### Stable API
+
+From version 1.0 on, MW-CLI follows [semantic versioning](https://semver.org/) for what packages and extensions build on:
+
+- `extra.mw-cli.commands` in `composer.json` and the `MwCliCommands` hook.
+- How a subclass of `MwCli\Command` works: its public methods are the subcommands, or `__invoke()` is the command itself. They get `(array $args, array $assocArgs)`, and their docblocks are the help text and the input validation.
+- In `MwCli\Command`: the constants `NEEDS_WIKI`, `GROUPS` and `NAMES`, the methods `services()`, `performer()`, `limit()`, `namespace()` and `statusText()`, and `$this->cli->flag()` for the global flags `path` and `user`.
+- In `MwCli\Runner`: `line()`, `progress()`, `success()`, `warning()`, `error()` and `confirm()`.
+- In `MwCli\Formatter`: `items()` and `item()`, including the names of their parameters, such as `ids:` for the field that `--format=ids` prints.
+
+Everything else can change in any release, including the built-in command classes and all code marked `@internal`.
+
+MW-CLI may add methods to `Command` in a minor release. If your class has a method of the same name, PHP can stop with a fatal error. Put helpers into a class of their own, or give their names a prefix. Commands can't have options named like a global flag or `--wiki`, which is reserved.
 
 ## Open source
 

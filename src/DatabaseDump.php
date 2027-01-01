@@ -20,6 +20,8 @@ use Wikimedia\Rdbms\IMaintainableDatabase;
  * environment, which other users can't read, never in argv. For SQLite no client can be counted
  * on, so the dump is written and read here: one statement per line, so a line that ends with ;
  * ends a statement, and each value in its own storage class (see literal()).
+ *
+ * @internal
  */
 final class DatabaseDump
 {
@@ -245,10 +247,40 @@ final class DatabaseDump
     }
 
     /**
-     * Writes each table: its schema, its rows and its indexes, from a snapshot. VACUUM INTO
-     * copies the database in one short read, so writers wait for the copy, not for the whole
-     * dump, which a read transaction would make them do without WAL. The copy goes to
-     * $wgTmpDirectory, readable for its owner only, and needs as much space as the database.
+     * Copies the SQLite database into the new file $copy, readable for its owner only. Returns why
+     * it failed, without a period, or null if it worked. VACUUM INTO reads the database in one
+     * short transaction and writes one file without a write-ahead log. Copying the files instead
+     * could lose changes or tear the copy, as a checkpoint can move changes from the log into the
+     * database meanwhile. It runs on a connection of its own, as VACUUM fails inside a
+     * transaction. $command names the command in the error for an old SQLite.
+     */
+    public function copySqlite(string $copy, string $command): ?string
+    {
+        $umask = umask(0077);
+        try {
+            $result = $this->pdo()->query('SELECT sqlite_version()') ?: null;
+            $version = (string) $result?->fetchColumn();
+            // VACUUM refuses to run while a statement is open.
+            $result?->closeCursor();
+            version_compare($version, '3.27', '>=')
+                || Runner::error("`$command` needs SQLite 3.27 or later, found $version.");
+            $this->pdo()->exec('VACUUM INTO ' . $this->db->addQuotes($copy));
+            // The copy starts in the default mode, so a wiki restored from it would lose WAL,
+            // which MediaWiki's installer turns on.
+            $mode = (string) ($this->column('PRAGMA journal_mode')[0] ?? 'delete');
+            self::connect($copy)->exec("PRAGMA journal_mode = $mode");
+            return null;
+        } catch (PDOException $error) {
+            return self::reason($error);
+        } finally {
+            umask($umask);
+        }
+    }
+
+    /**
+     * Writes each table: its schema, its rows and its indexes, from a copy, so writers wait for the
+     * copy, not for the whole dump, which a read transaction would make them do without WAL. The
+     * copy goes to $wgTmpDirectory and needs as much space as the database.
      *
      * @param list<string> $tables
      * @param resource $out
@@ -256,23 +288,18 @@ final class DatabaseDump
     // phpcs:ignore Syde.Functions.ArgumentTypeDeclaration -- PHP has no type for resources.
     private function sqliteExport(array $tables, $out): ?string
     {
-        $result = $this->pdo()->query('SELECT sqlite_version()') ?: null;
-        $version = (string) $result?->fetchColumn();
-        // VACUUM refuses to run while a statement is open.
-        $result?->closeCursor();
-        version_compare($version, '3.27', '>=')
-            || Runner::error("`mw db export` needs SQLite 3.27 or later, found $version.");
         $temp = (string) $this->config->get(MainConfigNames::TmpDirectory);
         $copy = "$temp/mw-cli-" . bin2hex(random_bytes(8)) . '.sqlite';
-        $umask = umask(0077);
         try {
-            $this->pdo()->exec('VACUUM INTO ' . $this->db->addQuotes($copy));
+            $failed = $this->copySqlite($copy, 'mw db export');
+            if ($failed !== null) {
+                return $failed;
+            }
             $this->snapshot = self::connect($copy);
             return $this->sqliteTables($tables, $out) ? null : self::UNWRITTEN;
         } catch (PDOException $error) {
             return self::reason($error);
         } finally {
-            umask($umask);
             $this->snapshot = null;
             is_file($copy) && unlink($copy);
         }

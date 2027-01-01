@@ -387,6 +387,31 @@ Feature: Query the wiki's database and show its tables, size and status
       nonexistent
       """
 
+  Scenario: An SQLite export that can't read a table is refused
+    # A virtual table of an SQLite extension that isn't loaded: the copy that the export reads
+    # from holds it, but its columns can't be read.
+    Given a file "/tmp/mw-cli-module.sql" with:
+      """
+      PRAGMA writable_schema = ON;
+      INSERT INTO sqlite_master (type, name, tbl_name, rootpage, sql) VALUES ('table', 'notes', 'notes', 0, 'CREATE VIRTUAL TABLE notes USING missing_module(note)');
+      """
+    When I run "if test $(mw config get DBtype) = sqlite; then mw maint sql /tmp/mw-cli-module.sql; fi"
+    And I try "if test $(mw config get DBtype) = sqlite; then mw db export /tmp/mw-cli-module-dump.sql; else echo 'export the database to: no such module: missing_module.' >&2; exit 1; fi"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      export the database to
+      """
+    And STDERR should contain:
+      """
+      no such module: missing_module.
+      """
+    When I run "ls -A /tmp | grep -c mw-cli-module-dump || true"
+    Then STDOUT should be:
+      """
+      0
+      """
+
   Scenario: New rows after an import don't take the IDs of deleted ones
     Given a file "/tmp/mw-cli-ids.sql" with:
       """

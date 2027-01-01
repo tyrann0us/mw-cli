@@ -138,6 +138,54 @@ Feature: Update MediaWiki
       . Not all of its files are back at
       """
 
+  Scenario: The backup restores the database after a failed update, as the help describes
+    # An update.php that renames a page, drops a table and adds one before it fails.
+    Given a file "/var/www/html/scenario/src/new/maintenance/update.php" with:
+      """
+      <?php
+      foreach (["UPDATE page SET page_title = 'Half' WHERE page_namespace = 0 AND page_title = 'Main_Page'", 'DROP TABLE updatelog', 'CREATE TABLE half (a INT)'] as $sql) {
+          passthru('mw --path=/tmp/mw-cli-wiki db query ' . escapeshellarg($sql));
+      }
+      exit(1);
+      """
+    And a file "/var/www/html/scenario/title.sql" with:
+      """
+      SELECT page_title FROM page WHERE page_namespace = 0 AND page_title IN ('Main_Page', 'Half');
+      """
+    And a file "/var/www/html/scenario/restore.sh" with:
+      """
+      set -e
+      cd /tmp/mw-cli-wiki
+      B=$(echo /root/.mw/backups/*/*)
+      if [ "$(mw config get DBtype)" = sqlite ]; then
+        cp $B/database.sqlite $(mw config get SQLiteDataDir)/$(mw config get DBname).sqlite
+      else
+        cat $B/database.sql | mysql --host=db --user=root --password=root wiki
+      fi
+      mw site read-only deactivate
+      mw cache flush
+      """
+    When I run "sh /var/www/html/scenario/pack.sh"
+    And I try "MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:/var/www/html/scenario/bin mw --path=/tmp/mw-cli-wiki core update --yes"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      , and the wiki is read-only. The backup is in
+      """
+    When I run "mw db query --field=page_title < /var/www/html/scenario/title.sql"
+    Then STDOUT should be:
+      """
+      Half
+      """
+    When I run "sh /var/www/html/scenario/restore.sh"
+    And I run "mw db query --field=page_title < /var/www/html/scenario/title.sql"
+    Then STDOUT should be:
+      """
+      Main_Page
+      """
+    And I run "echo Restored | mw page update Main_Page"
+    And I run "mw core update-db --yes"
+
   Scenario: update keeps read-only mode that someone switches on while it asks
     # Answers the question only once the wiki is read-only.
     Given a file "/var/www/html/scenario/answer.sh" with:
@@ -255,6 +303,61 @@ Feature: Update MediaWiki
       Warning: gpgv isn't installed, so the signature of MediaWiki
       """
     And I run "grep -q changed /tmp/mw-cli-wiki/index.php && test ! -e /tmp/mw-cli-wiki/includes/MwCliNew.php && test ! -e /root/.mw/backups"
+
+  Scenario: The backup of an SQLite database is one complete file
+    # A connection whose change is only in the write-ahead log, and stays there because of its
+    # open transaction, while the update runs. MySQL and MariaDB have no such log.
+    Given a file "/var/www/html/scenario/hold.php" with:
+      """
+      <?php
+      [, $file, $dir] = $argv;
+      $db = new PDO("sqlite:$file", null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+      $db->exec("UPDATE page SET page_title = 'Only_in_log' WHERE page_namespace = 0 AND page_title = 'Main_Page'");
+      $db->exec('BEGIN');
+      $open = $db->query('SELECT * FROM page');
+      $open->fetch();
+      touch("$dir/held");
+      for ($i = 0; $i < 6000 && !file_exists("$dir/done"); $i++) {
+          usleep(100000);
+      }
+      """
+    And a file "/var/www/html/scenario/check.php" with:
+      """
+      <?php
+      $db = new PDO("sqlite:$argv[1]");
+      foreach (['PRAGMA integrity_check', 'PRAGMA journal_mode', "SELECT page_title FROM page WHERE page_title = 'Only_in_log'"] as $sql) {
+          echo $db->query($sql)->fetchColumn(), "\n";
+      }
+      """
+    And a file "/var/www/html/scenario/backup.sh" with:
+      """
+      S=/var/www/html/scenario
+      if [ "$(mw config get DBtype)" != sqlite ]; then
+        printf 'database.sqlite\n600\nok\nwal\nOnly_in_log\n'
+        exit
+      fi
+      D=$(mw config get SQLiteDataDir)/$(mw config get DBname).sqlite
+      # However this ends, hold.php ends too.
+      trap 'touch $S/done; wait' EXIT
+      php -d auto_prepend_file= $S/hold.php $D $S > $S/hold.log 2>&1 &
+      for i in $(seq 600); do test -e $S/held && break; sleep 0.1; done
+      test -e $S/held || { cat $S/hold.log >&2; exit 1; }
+      MW_CLI_TEST_EXTDIST=1 PATH=/usr/local/bin:$S/bin mw --quiet --path=/tmp/mw-cli-wiki core update --yes 2> $S/err || cat $S/err
+      test -s $D-wal || echo 'The change is not in the log.'
+      touch $S/done
+      wait
+      cd /root/.mw/backups/*/* && ls -d database.* && stat -c %a database.sqlite && php -d auto_prepend_file= $S/check.php database.sqlite
+      """
+    When I run "sh /var/www/html/scenario/pack.sh"
+    And I run "sh /var/www/html/scenario/backup.sh"
+    Then STDOUT should be:
+      """
+      database.sqlite
+      600
+      ok
+      wal
+      Only_in_log
+      """
 
   Scenario: update checks for free disk space for the backup
     # A file of 2 MB that the new release drops, so the backup needs more space than unpacking it.

@@ -7,6 +7,7 @@ namespace MwCli;
 use Phar;
 use Throwable;
 
+/** @internal */
 final class PharUpdater
 {
     private const RELEASES_URL = 'https://api.github.com/repos/tyrann0us/mw-cli/releases';

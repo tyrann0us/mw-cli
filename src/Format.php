@@ -6,6 +6,8 @@ namespace MwCli;
 
 /**
  * The output formats of --format.
+ *
+ * @internal
  */
 enum Format: string
 {

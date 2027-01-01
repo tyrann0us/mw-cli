@@ -12,6 +12,8 @@ use MediaWiki\Settings\SettingsBuilder;
 /**
  * The maintenance "script" MediaWiki runs after setup. It hands control back to the runner,
  * so commands execute with services, extensions and a database connection in place.
+ *
+ * @internal
  */
 class MwMaintenance extends Maintenance
 {

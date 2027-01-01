@@ -12,6 +12,8 @@ use Wikimedia\Rdbms\IReadableDatabase;
 /**
  * Finds the pages that link to a page, transclude it or show it as a file. Used by
  * `mw page backlinks`, `mw page transclusions` and `mw media usage`.
+ *
+ * @internal
  */
 final class LinkingPages
 {

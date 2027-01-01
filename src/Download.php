@@ -11,6 +11,8 @@ use StatusValue;
 /**
  * Downloads a URL into a file through MediaWiki's HTTP client, which follows the wiki's proxy
  * settings, or, for commands without a wiki, through PHP's own HTTP client.
+ *
+ * @internal
  */
 final class Download
 {

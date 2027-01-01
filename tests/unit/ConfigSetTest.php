@@ -4,23 +4,23 @@ declare(strict_types=1);
 
 namespace MwCli\Tests;
 
-use MwCli\Command\Config;
 use MwCli\ExitException;
+use MwCli\LocalSettings;
 use PHPUnit\Framework\TestCase;
 
 class ConfigSetTest extends TestCase
 {
     public function testFormatValueFormatsStringsAndRaw(): void
     {
-        $this->assertSame("'My Wiki'", Config::formatValue('My Wiki', false));
-        $this->assertSame('$wgServer . "/w"', Config::formatValue('$wgServer . "/w"', true));
+        $this->assertSame("'My Wiki'", LocalSettings::formatValue('My Wiki', false));
+        $this->assertSame('$wgServer . "/w"', LocalSettings::formatValue('$wgServer . "/w"', true));
     }
 
     public function testFormatValueRejectsEmptyRaw(): void
     {
         $this->expectException(ExitException::class);
         $this->expectExceptionMessage("Raw value can't be empty.");
-        Config::formatValue('   ', true);
+        LocalSettings::formatValue('   ', true);
     }
 
     public function testRewriteUpdatesSafeTopLevelAssignmentAndHandlesClosuresAndCloseTag(): void
@@ -29,10 +29,13 @@ class ConfigSetTest extends TestCase
             . "\$wgSitename = [\n\t'cb' => static function () { return 1; },\n];\n";
         $expected = "<?php\n\$wgSitename = 'Old; Name';\n\$wgSitename = 'New';\n";
 
-        $this->assertSame([$expected, false], Config::rewrite($input, 'wgSitename', "'New'"));
+        $this->assertSame(
+            [$expected, false],
+            LocalSettings::rewrite($input, 'wgSitename', "'New'")
+        );
         $this->assertSame(
             ["<?php\n\$wgSitename = 'New'; ?>\n", false],
-            Config::rewrite("<?php\n\$wgSitename = 'Old' ?>\n", 'wgSitename', "'New'")
+            LocalSettings::rewrite("<?php\n\$wgSitename = 'Old' ?>\n", 'wgSitename', "'New'")
         );
     }
 
@@ -48,24 +51,24 @@ class ConfigSetTest extends TestCase
                     . "\$s = \"\$wgScriptPath/x\";\n",
                 false,
             ],
-            Config::rewrite($withRead, 'wgScriptPath', "'/wiki'")
+            LocalSettings::rewrite($withRead, 'wgScriptPath', "'/wiki'")
         );
 
         $withSubscriptWrite = "<?php\n\$wgA = [];\n\$wgA['x'] = 1;\n";
         $this->assertSame(
             ["{$withSubscriptWrite}\$wgA = 'B';\n", true],
-            Config::rewrite($withSubscriptWrite, 'wgA', "'B'")
+            LocalSettings::rewrite($withSubscriptWrite, 'wgA', "'B'")
         );
 
         $withInc = "<?php\n\$wgN = 1;\n++\$wgN;\n";
         $this->assertSame(
             ["{$withInc}\$wgN = 5;\n", true],
-            Config::rewrite($withInc, 'wgN', '5')
+            LocalSettings::rewrite($withInc, 'wgN', '5')
         );
 
         $this->assertSame(
             ["<?php\n\$wgA = 2;\n\$wgA", false],
-            Config::rewrite("<?php\n\$wgA = 1;\n\$wgA", 'wgA', '2')
+            LocalSettings::rewrite("<?php\n\$wgA = 1;\n\$wgA", 'wgA', '2')
         );
     }
 
@@ -74,13 +77,13 @@ class ConfigSetTest extends TestCase
         $conditional = "<?php\nif (\$x) \$wgSitename = 'A';\n";
         $this->assertSame(
             ["{$conditional}\$wgSitename = 'B';\n", true],
-            Config::rewrite($conditional, 'wgSitename', "'B'")
+            LocalSettings::rewrite($conditional, 'wgSitename', "'B'")
         );
 
         $altSyntax = "<?php\nif (\$x):\n\t\$wgSitename = 'A';\nendif;\n";
         $this->assertSame(
             ["{$altSyntax}\$wgSitename = 'B';\n", true],
-            Config::rewrite($altSyntax, 'wgSitename', "'B'")
+            LocalSettings::rewrite($altSyntax, 'wgSitename', "'B'")
         );
     }
 
@@ -88,24 +91,28 @@ class ConfigSetTest extends TestCase
     {
         $this->assertSame(
             ["<?php\n\$wgSitename = 'Wiki';\n\$wgEnableUploads = true;\n", true],
-            Config::rewrite("<?php\n\$wgSitename = 'Wiki';", 'wgEnableUploads', 'true')
+            LocalSettings::rewrite("<?php\n\$wgSitename = 'Wiki';", 'wgEnableUploads', 'true')
         );
         $this->assertSame(
             ["<?php\n\$wgEnableUploads = true;\n?>\n", true],
-            Config::rewrite("<?php\n?>\n", 'wgEnableUploads', 'true')
+            LocalSettings::rewrite("<?php\n?>\n", 'wgEnableUploads', 'true')
         );
         $reopened = "<?php\n\$a = 1;\n?>\n<p>x</p>\n<?php\n\$b = 2;\n";
         $this->assertSame(
             ["$reopened\$wgEnableUploads = true;\n", true],
-            Config::rewrite($reopened, 'wgEnableUploads', 'true')
+            LocalSettings::rewrite($reopened, 'wgEnableUploads', 'true')
         );
         $this->assertSame(
             ["<?php\nif (\$x) { ?>\n<p>x</p>\n<?php }\n\$wgEnableUploads = true;\n", true],
-            Config::rewrite("<?php\nif (\$x) { ?>\n<p>x</p>\n<?php }\n", 'wgEnableUploads', 'true')
+            LocalSettings::rewrite(
+                "<?php\nif (\$x) { ?>\n<p>x</p>\n<?php }\n",
+                'wgEnableUploads',
+                'true'
+            )
         );
         foreach (["<?php\n\$wgSitename", "<?php\n\$wgSitename = 'W' ?>\n"] as $input) {
             try {
-                Config::rewrite($input, 'wgEnableUploads', 'true');
+                LocalSettings::rewrite($input, 'wgEnableUploads', 'true');
                 $this->fail('Expected ExitException');
             } catch (ExitException $exception) {
                 $this->assertSame(
@@ -121,18 +128,18 @@ class ConfigSetTest extends TestCase
         $input = "<?php\n\$wgA = \$wgB = 1;\n";
         $this->assertSame(
             ["$input\$wgA = 2;\n", true],
-            Config::rewrite($input, 'wgA', '2')
+            LocalSettings::rewrite($input, 'wgA', '2')
         );
     }
 
     public function testFormatValueRejectsUndefinedConstant(): void
     {
-        $this->assertSame(' TRUE ', Config::formatValue(' TRUE ', true));
-        $this->assertSame('PHP_INT_MAX', Config::formatValue('PHP_INT_MAX', true));
-        $this->assertSame('__DIR__', Config::formatValue('__DIR__', true));
+        $this->assertSame(' TRUE ', LocalSettings::formatValue(' TRUE ', true));
+        $this->assertSame('PHP_INT_MAX', LocalSettings::formatValue('PHP_INT_MAX', true));
+        $this->assertSame('__DIR__', LocalSettings::formatValue('__DIR__', true));
         $this->expectException(ExitException::class);
         $this->expectExceptionMessage("Undefined constant 'yes'. Leave out --raw for a string.");
-        Config::formatValue(' yes', true);
+        LocalSettings::formatValue(' yes', true);
     }
 
     public function testRewriteAnchorPlacesBeforeAndAfterAndIgnoresReads(): void
@@ -144,7 +151,7 @@ class ConfigSetTest extends TestCase
                     . "\$wgEnableUploads = true;\n\$wgServer = \$wgEnableUploads;\n",
                 true,
             ],
-            Config::rewrite($input, 'wgEnableUploads', 'true', '$wgServer =', 'before')
+            LocalSettings::rewrite($input, 'wgEnableUploads', 'true', '$wgServer =', 'before')
         );
         $this->assertSame(
             [
@@ -152,7 +159,7 @@ class ConfigSetTest extends TestCase
                     . "\$wgEnableUploads = true;\n\$wgServer = 'http://localhost';\n",
                 true,
             ],
-            Config::rewrite(
+            LocalSettings::rewrite(
                 "<?php\n\$wgSitename = 'Wiki';\n\$wgServer = 'http://localhost';\n",
                 'wgEnableUploads',
                 'true',
@@ -184,7 +191,7 @@ class ConfigSetTest extends TestCase
             ] as [$anchor, $message]
         ) {
             try {
-                Config::rewrite($input, 'wgA', '9', $anchor, 'after');
+                LocalSettings::rewrite($input, 'wgA', '9', $anchor, 'after');
                 $this->fail("Expected ExitException for $anchor");
             } catch (ExitException $exception) {
                 $this->assertSame($message, $exception->getMessage());
@@ -195,7 +202,7 @@ class ConfigSetTest extends TestCase
     public function testUpdateFileChecksExtensionMissingAndSyntax(): void
     {
         try {
-            Config::updateFile('/tmp/settings.yaml', 'wgSitename', "'Wiki'");
+            LocalSettings::updateFile('/tmp/settings.yaml', 'wgSitename', "'Wiki'");
             $this->fail('Expected ExitException');
         } catch (ExitException $exception) {
             $this->assertStringContainsString(
@@ -205,7 +212,7 @@ class ConfigSetTest extends TestCase
         }
 
         try {
-            Config::updateFile('/nonexistent/LocalSettings.php', 'wgSitename', "'Wiki'");
+            LocalSettings::updateFile('/nonexistent/LocalSettings.php', 'wgSitename', "'Wiki'");
             $this->fail('Expected ExitException');
         } catch (ExitException $exception) {
             $this->assertSame(
@@ -218,7 +225,7 @@ class ConfigSetTest extends TestCase
         file_put_contents($file, "<?php\n\$wgSitename = 'Wiki';\n");
         try {
             $this->expectException(ExitException::class);
-            Config::updateFile($file, 'wgMaxUploadSize', '5 // comment');
+            LocalSettings::updateFile($file, 'wgMaxUploadSize', '5 // comment');
         } finally {
             $this->assertSame("<?php\n\$wgSitename = 'Wiki';\n", file_get_contents($file));
             @unlink($file);
@@ -228,7 +235,7 @@ class ConfigSetTest extends TestCase
     public function testAnchorWithBlankLineAndIndentation(): void
     {
         $input = "<?php\n\$wgSitename = 'Wiki';\n\n  \$wgLogo = '/logo.png';\n";
-        [$contents, $added] = Config::rewrite(
+        [$contents, $added] = LocalSettings::rewrite(
             $input,
             'wgAllowSiteCSSOnRestrictedPages',
             'true',
@@ -236,7 +243,7 @@ class ConfigSetTest extends TestCase
             'after'
         );
         $this->assertTrue($added);
-        [$contents, $added] = Config::rewrite(
+        [$contents, $added] = LocalSettings::rewrite(
             $contents,
             'wgReadOnly',
             "'Maintenance'",
@@ -244,7 +251,7 @@ class ConfigSetTest extends TestCase
             'before'
         );
         $this->assertTrue($added);
-        [$contents, $added] = Config::rewrite(
+        [$contents, $added] = LocalSettings::rewrite(
             $contents,
             'wgEnableUploads',
             'true',
@@ -265,7 +272,7 @@ class ConfigSetTest extends TestCase
         $input = "<?php\nif (false):\n    \$wgA = 1;\nelseif (false):\n    \$wgA = 2;\n"
             . "else:\n    \$wgA = 3;\nendif;\n"
             . "if (false) \$wgB = true ? 1 : 2;\n\$wgSitename = 'Old';\n";
-        [$contents, $added] = Config::rewrite($input, 'wgSitename', "'New'");
+        [$contents, $added] = LocalSettings::rewrite($input, 'wgSitename', "'New'");
         $this->assertFalse($added);
         $this->assertStringContainsString("\$wgSitename = 'New';", $contents);
     }
@@ -277,12 +284,12 @@ class ConfigSetTest extends TestCase
             file_put_contents($file, "<?php\n\$wgSitename = 'W';");
             $this->assertSame(
                 ["<?php\n\$wgSitename = 'W';", "<?php\n\$wgSitename = 'W';\nx();\ny();\n"],
-                Config::withStatements($file, ['x();', 'y();'])
+                LocalSettings::withStatements($file, ['x();', 'y();'])
             );
             file_put_contents($file, "<?php\n\$wgSitename");
             $this->expectException(ExitException::class);
             $this->expectExceptionMessage("The end of '$file' isn't at a statement boundary.");
-            Config::withStatements($file, ['x();']);
+            LocalSettings::withStatements($file, ['x();']);
         } finally {
             unlink($file);
         }

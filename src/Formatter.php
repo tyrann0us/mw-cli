@@ -125,6 +125,7 @@ class Formatter
     }
 
     /**
+     * @internal
      * @param array<string,string|bool> $assoc
      * @param string[] $defaults
      * @param array<string,mixed>|null $sample A row to check the requested fields against.

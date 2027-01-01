@@ -10,6 +10,8 @@ use MediaWiki\Title\TitleFactory;
 /**
  * How `mw export` writes pages and `mw import` reads them: as an XML dump, or as one file of
  * wikitext per page, named after its title.
+ *
+ * @internal
  */
 enum PageFormat: string
 {

@@ -6,13 +6,11 @@ namespace MwCli;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use ManualLogEntry;
 use MediaWiki\CommentStore\CommentStoreComment;
 use MediaWiki\Content\Content;
 use MediaWiki\Context\DerivativeContext;
 use MediaWiki\Context\RequestContext;
 use MediaWiki\MediaWikiServices;
-use MediaWiki\Page\MovePage;
 use MediaWiki\Page\PageIdentity;
 use MediaWiki\Revision\RevisionAccessException;
 use MediaWiki\Revision\RevisionRecord;
@@ -37,6 +35,9 @@ use Wikimedia\Rdbms\SelectQueryBuilder;
  * `mw search-replace`). Public methods are subcommands, or the class has __invoke() and none.
  * Each takes (array $args, array $assocArgs) and documents its options in its docblock, see
  * Synopsis.
+ *
+ * Commands of packages and extensions extend this class too. What they can rely on is listed
+ * under "Stable API" in README.md; everything else is marked @internal.
  */
 abstract class Command
 {
@@ -115,6 +116,8 @@ abstract class Command
 
     /**
      * The registered user with this name, or with this ID if no user has that name.
+     *
+     * @internal
      */
     protected function registeredUser(string $name): ?User
     {
@@ -131,24 +134,10 @@ abstract class Command
     }
 
     /**
-     * A new log entry. MediaWiki 1.44 moved ManualLogEntry into MediaWiki\Logging and keeps the
-     * old global name only as a deprecated alias, while 1.43 has only the global name. The
-     * return type is in the docblock only, so nothing at runtime depends on the alias.
-     *
-     * @return ManualLogEntry
-     */
-    // phpcs:ignore Syde.Functions.ReturnTypeDeclaration.NoReturnType -- See the docblock.
-    protected static function logEntry(string $type, string $action)
-    {
-        $namespaced = 'MediaWiki\\Logging\\ManualLogEntry';
-        /** @var class-string<ManualLogEntry> $class */
-        $class = class_exists($namespaced) ? $namespaced : 'ManualLogEntry';
-        return new $class($type, $action);
-    }
-
-    /**
      * A replica of the database with the link tables. After 1.43 they can have a database of
      * their own.
+     *
+     * @internal
      */
     protected function linksDatabase(): IReadableDatabase
     {
@@ -162,6 +151,7 @@ abstract class Command
      * listing the known ones in the order given. Every option or argument with a fixed set of
      * values is checked here, also those of the shared classes and enums.
      *
+     * @internal
      * @param string[] $names
      * @param string[] $known
      * @param string $what What the names are, such as 'group'.
@@ -185,6 +175,7 @@ abstract class Command
      *
      * A template, not StatusValue<mixed>: StatusValue only became generic after 1.43.
      *
+     * @internal
      * @template T of StatusValue
      * @param T $status
      */
@@ -198,6 +189,8 @@ abstract class Command
 
     /**
      * New content in this content model, from a file or, for -, stdin.
+     *
+     * @internal
      */
     protected function newContent(string $model, string $file): Content
     {
@@ -210,6 +203,8 @@ abstract class Command
      * The text of a file or, for -, of stdin. $what names it in the error for a terminal, where
      * reading would wait for typed input. Text that isn't UTF-8 is refused: PageUpdater would save
      * it as it is, because MediaWiki cleans text only in web requests.
+     *
+     * @internal
      */
     protected static function readText(string $file, string $what): string
     {
@@ -231,6 +226,8 @@ abstract class Command
      * The serialized text of the page's current revision, or null if there is none or it can't be
      * read: its stored text is missing, or its content model is no longer installed. MediaWiki
      * doesn't hide the text of a current revision.
+     *
+     * @internal
      */
     protected function pageText(PageIdentity $page): ?string
     {
@@ -242,6 +239,8 @@ abstract class Command
     /**
      * A revision's main content, or null if its text can't be read or its content model isn't
      * installed.
+     *
+     * @internal
      */
     protected function content(RevisionRecord $revision): ?Content
     {
@@ -255,109 +254,11 @@ abstract class Command
     }
 
     /**
-     * The move of a page's talk page along with the page, checked, or none if it has none. As on
-     * Special:MovePage, nothing moves along when either title is a talk page itself. A talk page
-     * that can't move ends the command, before anything moves.
-     *
-     * @return list<array{MovePage, Title, Title}>
-     */
-    protected function talkMove(Title $from, Title $to): array
-    {
-        $fromTalk = $from->isTalkPage() ? null : $from->getTalkPageIfDefined();
-        $toTalk = $to->isTalkPage() ? null : $to->getTalkPageIfDefined();
-        if (!$fromTalk?->exists() || $toTalk === null) {
-            return [];
-        }
-        $move = $this->services()->getMovePageFactory()->newMovePage($fromTalk, $toTalk);
-        $status = $move->isValidMove();
-        $status->isOK() || Runner::error("Talk page '{$fromTalk->getPrefixedText()}' can't move: "
-            . $this->statusText($status) . ' Use --no-talk to leave it.');
-        return [[$move, $fromTalk, $toTalk]];
-    }
-
-    /**
-     * The subpages that move along with the first of the checked moves, none without moves, each
-     * with its new title, or null if that would be too long: the page's own and, if $talk and
-     * neither title is a talk page, those of its talk page, even if that doesn't exist. As on
-     * Special:MovePage, subpages that move between a subject and a talk namespace go to the
-     * namespace of the target, and none go into a namespace without subpages. Read before anything
-     * moves.
-     *
-     * @param list<array{MovePage, Title, Title}> $moves
-     * @return list<array{Title, ?Title}>
-     */
-    protected function subpageMoves(array $moves, bool $talk): array
-    {
-        if (!$moves) {
-            return [];
-        }
-        [[, $from, $to]] = $moves;
-        $targets = array_map(static fn (array $move): string => $move[2]->getPrefixedText(), $moves);
-        $info = $this->services()->getNamespaceInfo();
-        $titles = $this->services()->getTitleFactory();
-        $pages = [$from];
-        $talk && !$from->isTalkPage() && !$to->isTalkPage()
-            && $pages[] = $titles->makeTitle($info->getTalk($from->getNamespace()), $from->getDBkey());
-        $moves = [];
-        foreach ($pages as $page) {
-            foreach ($page->getSubpages() as $old) {
-                $namespace = match (true) {
-                    $from->isTalkPage() !== $to->isTalkPage() => $to->getNamespace(),
-                    $old->isTalkPage() => $info->getTalk($to->getNamespace()),
-                    default => $info->getSubject($to->getNamespace()),
-                };
-                $name = $to->getDBkey() . substr($old->getDBkey(), strlen($from->getDBkey()));
-                // A page can move to one of its own subpages, and its talk page along with it.
-                in_array($old->getPrefixedText(), $targets, true) || !$info->hasSubpages($namespace)
-                    || $moves[] = [$old, $titles->makeTitleSafe($namespace, $name)];
-            }
-        }
-        return $moves;
-    }
-
-    /**
-     * Runs checked moves, the page's own first, and then the subpage moves, and names every page it
-     * moves after the first. A subpage that can't move gets a warning, as on Special:MovePage: the
-     * pages before it have moved already.
-     *
-     * @param list<array{MovePage, Title, Title}> $moves
-     * @param list<array{Title, ?Title}> $subpages
-     */
-    protected function runMoves(
-        array $moves,
-        array $subpages,
-        User $performer,
-        string $reason,
-        bool $redirect
-    ): void {
-
-        foreach ($moves as $index => [$move, $from, $to]) {
-            $this->checkStatus(
-                $move->move($performer, $reason, $redirect),
-                "Can't move page '{$from->getPrefixedText()}'"
-            );
-            $index > 0 && Runner::progress(
-                "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
-            );
-        }
-        $factory = $this->services()->getMovePageFactory();
-        foreach ($subpages as [$old, $new]) {
-            $name = $old->getPrefixedText();
-            if ($new === null) {
-                Runner::warning("Page '$name' wasn't moved: its new title would be too long.");
-                continue;
-            }
-            $status = $factory->newMovePage($old, $new)->move($performer, $reason, $redirect);
-            $status->isOK()
-                ? Runner::progress("Moved page '$name' to '{$new->getPrefixedText()}'.")
-                : Runner::warning("Page '$name' wasn't moved: " . $this->statusText($status));
-        }
-    }
-
-    /**
      * The updater for an edit. Every command gets it here, so that edits by a user with the bot
      * right are marked as bot edits in recent changes. MediaWiki itself marks only that user's log
      * entries, e.g. for moves, deletions and uploads.
+     *
+     * @internal
      */
     protected function pageUpdater(PageIdentity $page, User $performer): PageUpdater
     {
@@ -368,6 +269,8 @@ abstract class Command
     /**
      * Saves the content, or returns null if the text didn't change. With $baseRevision, the
      * revision the new content was made from, an edit saved since then ends the command.
+     *
+     * @internal
      */
     protected function saveContent(
         PageIdentity $page,
@@ -394,6 +297,8 @@ abstract class Command
 
     /**
      * Ends the command with the reason if the wiki is read-only.
+     *
+     * @internal
      */
     protected function failIfReadOnly(): void
     {
@@ -408,6 +313,7 @@ abstract class Command
      * old file whole, and a link of that name, which could point anywhere, is replaced and not
      * followed. A file it replaces keeps its permissions. $write gets the temporary file's path.
      *
+     * @internal
      * @param callable(string): bool $write
      */
     protected static function replaceFile(string $file, callable $write): bool
@@ -423,6 +329,8 @@ abstract class Command
 
     /**
      * Ends the command unless --file names a file it can write, before anything is written.
+     *
+     * @internal
      */
     protected function checkFile(?string $file): void
     {
@@ -438,6 +346,8 @@ abstract class Command
     /**
      * Ends the command if the wiki, or its file storage on its own (e.g. during maintenance),
      * is read-only.
+     *
+     * @internal
      */
     protected function failIfStorageReadOnly(): void
     {
@@ -450,6 +360,7 @@ abstract class Command
      * Runs a maintenance script through maintenance/run.php in a PHP process of its own, quiet
      * under --quiet. If the script fails, the command ends with the script's exit code.
      *
+     * @internal
      * @param string[] $args The script name and its arguments.
      * @param bool $interactive Whether the script is a prompt the user types into.
      * @param string|null $path The wiki's files, for a wiki that isn't installed yet.
@@ -487,6 +398,8 @@ abstract class Command
 
     /**
      * "The wiki is read-only: <reason>." for a read-only reason, with one final period.
+     *
+     * @internal
      */
     protected static function readOnlyMessage(string $reason): string
     {
@@ -497,6 +410,8 @@ abstract class Command
 
     /**
      * An --expiry value as a Unix timestamp, or 'infinity'. Fails unless it's in the future.
+     *
+     * @internal
      */
     protected static function expiry(string $input): int|string
     {
@@ -511,6 +426,8 @@ abstract class Command
 
     /**
      * A count with its noun for a message: 1 page, 2 pages.
+     *
+     * @internal
      */
     protected static function plural(int $count, string $noun): string
     {
@@ -519,6 +436,8 @@ abstract class Command
 
     /**
      * A unified diff between two texts, headed by their names. An empty text has no lines.
+     *
+     * @internal
      */
     protected static function diff(string $oldName, string $old, string $newName, string $new): string
     {
@@ -545,6 +464,7 @@ abstract class Command
     /**
      * Names quoted for a message: 'a', 'b', 'c'.
      *
+     * @internal
      * @param string[] $items
      */
     protected static function quoted(array $items): string
@@ -555,6 +475,8 @@ abstract class Command
     /**
      * The user name from an option such as --by, as MediaWiki stores it: a user's name, or its ID
      * if no user has that name, or an IP address (2001:DB8:0:0:0:0:0:1 for 2001:db8::1).
+     *
+     * @internal
      */
     protected function userName(string $option, string $name): string
     {
@@ -570,6 +492,8 @@ abstract class Command
 
     /**
      * A database timestamp as 'Y-m-d H:i:s' in UTC, or null.
+     *
+     * @internal
      */
     protected static function timestamp(?string $timestamp): ?string
     {
@@ -619,6 +543,8 @@ abstract class Command
     /**
      * Fails unless Semantic MediaWiki 7 or later is loaded. $command names the command in the
      * error.
+     *
+     * @internal
      */
     protected function needsSmw(string $command): void
     {
@@ -631,6 +557,7 @@ abstract class Command
     /**
      * Applies --limit to the query, if given.
      *
+     * @internal
      * @param array<string,string|bool> $assocArgs
      */
     protected function applyLimit(SelectQueryBuilder $query, array $assocArgs): void
@@ -646,6 +573,7 @@ abstract class Command
      * number of entries instead, all of them without --limit, counted in the database. One row is
      * left in the query then, which Formatter checks the names in --field and --fields against.
      *
+     * @internal
      * @param array<string,string|bool> $assocArgs
      */
     protected function limitLatest(SelectQueryBuilder $query, array $assocArgs): ?int
@@ -662,6 +590,8 @@ abstract class Command
 
     /**
      * A condition for titles in this DB key field that start with the prefix, written as on a page.
+     *
+     * @internal
      */
     protected function titlePrefix(
         IReadableDatabase $db,
@@ -679,6 +609,8 @@ abstract class Command
 
     /**
      * The category title for a name with or without the (localized) namespace prefix.
+     *
+     * @internal
      */
     protected function category(string $name): Title
     {

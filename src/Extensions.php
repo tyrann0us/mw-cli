@@ -9,6 +9,8 @@ use MediaWiki\Registration\ExtensionRegistry;
 /**
  * The installed extensions or skins and their manifests, for `mw extension` and `mw skin`. Skins
  * are extensions too, as in MediaWiki's ExtensionRegistry.
+ *
+ * @internal
  */
 final class Extensions
 {

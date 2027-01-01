@@ -11,6 +11,7 @@ use MediaWiki\Title\Title;
 use MwCli\CategoryLinks;
 use MwCli\Command;
 use MwCli\Formatter;
+use MwCli\PageMoves;
 use MwCli\Runner;
 use stdClass;
 
@@ -134,9 +135,10 @@ class Category extends Command
         [$old, $new] = [$from->getText(), $to->getText()];
         $from->equals($to) && Runner::error("'$old' and '$new' are the same category.");
         $move = $this->pageMove($from, $to);
+        $pageMoves = new PageMoves($this->services(), $this->statusText(...));
         $withTalk = ($assocArgs['talk'] ?? true) !== false;
-        $moves = $move ? [[$move, $from, $to], ...($withTalk ? $this->talkMove($from, $to) : [])] : [];
-        $subpages = $this->subpageMoves(array_slice($moves, 1), false);
+        $moves = $move ? [[$move, $from, $to], ...($withTalk ? $pageMoves->talk($from, $to) : [])] : [];
+        $subpages = $pageMoves->subpages(array_slice($moves, 1), false);
         $targets = [...array_column($moves, 2), ...array_filter(array_column($subpages, 1))];
         $edits = $this->memberEdits($from, $to, $targets);
         $move || $edits || Runner::error("Nothing to move: category '$old' has no page that can"
@@ -158,7 +160,7 @@ class Category extends Command
             );
         }
         if ($move) {
-            $this->runMoves($moves, $subpages, $performer, $reason, true);
+            $pageMoves->run($moves, $subpages, $performer, $reason, true);
             Runner::progress(
                 "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
             );

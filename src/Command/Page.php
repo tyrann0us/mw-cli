@@ -21,6 +21,7 @@ use MwCli\ExitException;
 use MwCli\Format;
 use MwCli\Formatter;
 use MwCli\LinkingPages;
+use MwCli\PageMoves;
 use MwCli\Runner;
 use StatusValue;
 use stdClass;
@@ -1162,10 +1163,11 @@ class Page extends Command
         $to = $this->title($args[1]);
         $move = $this->services()->getMovePageFactory()->newMovePage($from, $to);
         $this->checkStatus($move->isValidMove());
+        $pageMoves = new PageMoves($this->services(), $this->statusText(...));
         $withTalk = ($assocArgs['talk'] ?? true) !== false;
-        $moves = [[$move, $from, $to], ...($withTalk ? $this->talkMove($from, $to) : [])];
+        $moves = [[$move, $from, $to], ...($withTalk ? $pageMoves->talk($from, $to) : [])];
         $withSubpages = ($assocArgs['subpages'] ?? true) !== false;
-        $subpages = $withSubpages ? $this->subpageMoves($moves, $withTalk) : [];
+        $subpages = $withSubpages ? $pageMoves->subpages($moves, $withTalk) : [];
         $this->failIfReadOnly();
         // Without those whose new title would be too long, which stay. MediaWiki can still refuse
         // others, so "up to".
@@ -1173,7 +1175,7 @@ class Page extends Command
         $question = "Move page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}' with up "
             . 'to ' . self::plural($count, 'subpage') . '?';
         $count === 0 || Runner::confirm($question, $assocArgs);
-        $this->runMoves(
+        $pageMoves->run(
             $moves,
             $subpages,
             $this->performer(),

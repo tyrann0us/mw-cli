@@ -6,6 +6,8 @@ namespace MwCli;
 
 /**
  * Whether an extension or skin is loaded (active) or only installed (inactive).
+ *
+ * @internal
  */
 enum ExtensionStatus: string
 {

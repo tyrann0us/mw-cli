@@ -10,6 +10,8 @@ use MediaWiki\MainConfigNames;
 /**
  * Switches the wiki's read-only mode through $wgReadOnlyFile, without output, for
  * `mw site read-only` and `mw core update`. Fails if it can't.
+ *
+ * @internal
  */
 final class ReadOnlyFile
 {
