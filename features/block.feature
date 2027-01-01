@@ -157,6 +157,20 @@ Feature: Block and unblock users and IP addresses
       """
       Error: Invalid expiry '2001-01-01'. Use a future time like '1 week' or 'infinite'.
       """
+    # PHP reads these as times of today, 20:30 and 20:25:12.
+    When I try "mw block create 192.0.2.1 --expiry=2030"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid expiry '2030'. Use a future time like '1 week' or 'infinite'.
+      """
+    When I try "mw block create 192.0.2.1 --expiry='202512 UTC'"
+    Then the return code should be 1
+    When I run "mw block create 192.0.2.9 --expiry='2 days 18:00'"
+    Then STDOUT should contain:
+      """
+      Success: Blocked '192.0.2.9' until
+      """
     When I try "mw block create 192.0.2.1 --expiry=sometime"
     Then STDERR should contain:
       """

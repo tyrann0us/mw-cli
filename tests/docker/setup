@@ -20,6 +20,10 @@ if [ ! -f LocalSettings.php ]; then
 $wgDevelopmentWarnings = true;
 // An extension that refuses adding a user to the group MW_CLI_TEST_REFUSE_GROUP names.
 $wgHooks['UserAddGroup'][] = static fn ( $user, &$group ) => getenv( 'MW_CLI_TEST_REFUSE_GROUP' ) !== $group;
+// An extension that ends every membership at MW_CLI_TEST_GROUP_EXPIRY.
+$wgHooks['UserAddGroup'][] = static function ( $user, &$group, &$expiry ) {
+	$expiry = getenv( 'MW_CLI_TEST_GROUP_EXPIRY' ) ?: $expiry;
+};
 // An extension that refuses saving the page whose title without namespace (DB key)
 // MW_CLI_TEST_REFUSE_EDIT names.
 $wgHooks['MultiContentSave'][] = static function ( $rendered, $user, $summary, $flags, $status ) {

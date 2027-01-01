@@ -195,6 +195,92 @@ Feature: Manage user accounts
       Error: User 'Nobody' doesn't exist.
       """
 
+  Scenario: Temporary group memberships
+    When I run "mw user create Alice"
+    And I run "mw user add-group Alice sysop bot --expiry='2099-01-01 12:00 UTC'"
+    Then STDOUT should be:
+      """
+      Success: Added user 'Alice' to groups 'sysop', 'bot' until 2099-01-01 12:00:00.
+      """
+    When I run "mw user get Alice --fields=groups,group_expiry --format=json"
+    Then STDOUT should be:
+      """
+      {"groups":"bot, sysop","group_expiry":"bot until 2099-01-01 12:00:00, sysop until 2099-01-01 12:00:00"}
+      """
+    # Without --expiry, the membership stays temporary.
+    When I run "mw user add-group Alice sysop"
+    Then STDERR should contain:
+      """
+      Warning: User 'Alice' is already in group 'sysop' until 2099-01-01 12:00:00.
+      """
+    When I run "mw user set-group Alice sysop bot bureaucrat"
+    And I run "mw user get Alice --field=group_expiry"
+    Then STDOUT should be:
+      """
+      bot until 2099-01-01 12:00:00, sysop until 2099-01-01 12:00:00
+      """
+    # Alice is in bot until then, permanently in bureaucrat and not yet in suppress.
+    When I run "mw user add-group Alice bot bureaucrat suppress --expiry='2099-01-01 12:00 UTC'"
+    Then STDERR should contain:
+      """
+      Warning: User 'Alice' is already in group 'bot' until 2099-01-01 12:00:00.
+      """
+    And STDOUT should be:
+      """
+      Success: Changed the expiry of user 'Alice' in group 'bureaucrat' to 2099-01-01 12:00:00.
+      Success: Added user 'Alice' to group 'suppress' until 2099-01-01 12:00:00.
+      """
+    When I run "mw user add-group Alice sysop bot --expiry=infinite"
+    Then STDOUT should be:
+      """
+      Success: Changed the expiry of user 'Alice' in groups 'sysop', 'bot' to infinity.
+      """
+    When I run "mw user add-group Alice sysop --expiry=infinite"
+    Then STDERR should contain:
+      """
+      Warning: User 'Alice' is already in group 'sysop'.
+      """
+    When I run "mw user get Alice --field=group_expiry"
+    Then STDOUT should be:
+      """
+      bureaucrat until 2099-01-01 12:00:00, suppress until 2099-01-01 12:00:00
+      """
+    # The message has the end date that was saved, not the one asked for.
+    When I run "MW_CLI_TEST_GROUP_EXPIRY=20980101120000 mw user add-group Alice interface-admin --expiry='2099-01-01 12:00 UTC'"
+    Then STDOUT should be:
+      """
+      Success: Added user 'Alice' to group 'interface-admin' until 2098-01-01 12:00:00.
+      """
+    When I run "mw user remove-group Alice interface-admin"
+    And I try "mw user add-group Alice interface-admin --expiry=yesterday"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid expiry 'yesterday'. Use a future time like '1 week' or 'infinite'.
+      """
+    # MediaWiki can't store it and would make the membership permanent.
+    When I try "mw user add-group Alice interface-admin --expiry='+9000 years'"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid expiry '+9000 years'. Use a future time like '1 week' or 'infinite'.
+      """
+    When I run "mw user get Alice --field=groups"
+    Then STDOUT should be:
+      """
+      bot, bureaucrat, suppress, sysop
+      """
+
+  Scenario: The user rights log has the expiry
+    When I run "mw user create Alice"
+    And I run "mw user add-group Alice bot"
+    And I run "mw user add-group Alice bot --expiry='2099-01-01 12:00 UTC'"
+    And I run "mw api query --list=logevents --letype=rights --lelimit=1 --leprop=details"
+    Then STDOUT should contain:
+      """
+      "oldmetadata":[{"group":"bot","expiry":"infinity"}],"newmetadata":[{"group":"bot","expiry":"2099-01-01T12:00:00Z"}]
+      """
+
   Scenario: Temporary accounts can't be in groups
     # Renamed in the database, as mw doesn't create temporary accounts.
     Given a file "/tmp/temp.sql" with:
