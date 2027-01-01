@@ -39,13 +39,16 @@ class Db extends Command
     ];
 
     /**
-     * Statements that return rows. sourceStream() returns an empty result for writes too, so the
-     * first word of the statement tells reads from writes.
+     * Statements that return rows, if there are any. Only for SQLite, where a read without rows
+     * and a write have the same empty result. A PRAGMA with = changes a setting.
      */
-    private const READS = '/^[\s(]*(SELECT|SHOW|EXPLAIN)\b/i';
+    private const READS = '/^\s*((SELECT|VALUES|WITH|EXPLAIN)\b|PRAGMA\b[^=]*$)/i';
 
-    /** Statements that change rows, so they have a count of changed rows. */
-    private const CHANGES = '/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i';
+    /**
+     * Statements that change rows, so they have a count of changed rows. In one that starts with
+     * WITH, the verb follows the parenthesis that closes the last common table expression.
+     */
+    private const CHANGES = '/^\s*(WITH\b.*\)\s*)?(INSERT|UPDATE|DELETE|REPLACE)\b/is';
 
     /** The units of --size-format, as powers of 1024. */
     private const UNITS = ['b' => 0, 'kb' => 1, 'mb' => 2, 'gb' => 3, 'tb' => 4];
@@ -54,11 +57,12 @@ class Db extends Command
      * Exports the wiki's database as an SQL dump.
      *
      * Writes the tables with the wiki's table prefix. MySQL and MariaDB use mysqldump in one
-     * transaction; on SQLite, mw writes the SQL statements itself, and `mw db import` reads them
-     * back. The dump drops and creates each table before it fills it. Tables of another wiki whose
-     * prefix starts with this wiki's prefix are included too. Without a file, the dump goes to
-     * <database>-<date>-<random>.sql in the current directory; with -, to stdout. Only its owner
-     * can read the file, because it holds password hashes.
+     * transaction, without option files such as ~/.my.cnf; on SQLite, mw writes the SQL
+     * statements itself, and `mw db import` reads them back. The dump drops and creates each
+     * table before it fills it. Tables of another wiki whose prefix starts with this wiki's
+     * prefix are included too. Without a file, the dump goes to <database>-<date>-<random>.sql
+     * in the current directory; with -, to stdout. Only its owner can read the file, because it
+     * holds password hashes.
      *
      * ## OPTIONS
      *
@@ -110,10 +114,11 @@ class Db extends Command
      *
      * Runs the statements of a dump that `mw db export` wrote, which replace the tables it
      * holds. A dump without its last line is refused. On SQLite it runs in one transaction, so a
-     * dump that fails halfway changes nothing; on MySQL and MariaDB the mysql client runs it, and
-     * tables before a failed statement stay replaced. A dump from stdin needs --yes, as stdin
-     * can't also answer the question. Import only dumps you trust: their statements run as they
-     * are, and the mysql client runs client commands in them too.
+     * dump that fails halfway changes nothing; on MySQL and MariaDB the mysql client runs it,
+     * without option files such as ~/.my.cnf, and tables before a failed statement stay replaced.
+     * A dump from stdin needs --yes, as stdin can't also answer the question. Import only dumps
+     * you trust: their statements run as they are, and the mysql client runs client commands in
+     * them too.
      *
      * ## OPTIONS
      *
@@ -186,8 +191,8 @@ class Db extends Command
      *
      * A statement ends with a semicolon at the end of a line, so several statements need a line
      * each. Table names need the wiki's table prefix, if it has one. A statement that returns rows
-     * prints them. INSERT, UPDATE, DELETE and REPLACE print how many rows they changed, and other
-     * statements print that they ran. If a statement fails, the ones before it stay done.
+     * prints them. Otherwise, INSERT, UPDATE, DELETE and REPLACE print how many rows they changed,
+     * and other statements print that they ran. If a statement fails, the ones before it stay done.
      *
      * ## OPTIONS
      *
@@ -226,7 +231,7 @@ class Db extends Command
         fwrite($stream, str_ends_with($sql, ';') ? $sql : "$sql;");
         rewind($stream);
         $statement = '';
-        // Keeps each statement, because writes also return an (empty) result.
+        // Keeps each statement, because on SQLite writes also return an (empty) result.
         $read = static function (string $sql) use (&$statement): string {
             $statement = $sql;
             return $sql;
@@ -424,7 +429,15 @@ class Db extends Command
         Format $format
     ): void {
 
-        if (preg_match(self::READS, $statement) && $result instanceof IResultWrapper) {
+        // SQLite keeps the count of the last INSERT, UPDATE or DELETE for other statements.
+        // Quoted text could look like a write.
+        $unquoted = preg_replace('/\'[^\']*+\'|"[^"]*+"/', '', $statement) ?? $statement;
+        $counted = preg_match(self::CHANGES, $unquoted) === 1;
+        // Only a result with rows has columns on SQLite; on MySQL, every result has.
+        if (
+            $result instanceof IResultWrapper
+            && ($result->getFieldNames() || (!$counted && preg_match(self::READS, $statement)))
+        ) {
             $rows = [];
             foreach ($result as $row) {
                 /** @var stdClass $row */
@@ -439,8 +452,6 @@ class Db extends Command
             $empty || Formatter::items($rows, $assocArgs, $columns);
             return;
         }
-        // SQLite keeps the count of the last INSERT, UPDATE or DELETE for other statements.
-        $counted = preg_match(self::CHANGES, $statement) === 1;
         Runner::success($counted
             ? self::plural($db->affectedRows(), 'row') . ' affected.'
             : 'The statement ran.');
