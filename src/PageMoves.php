@@ -106,9 +106,13 @@ final class PageMoves
 
         foreach ($moves as $index => [$move, $from, $to]) {
             $status = $move->move($performer, $reason, $redirect);
-            // Rare after isValidMove(), so not tested, and kept to one line.
-            $problem = "Can't move page '{$from->getPrefixedText()}'";
-            $status->isOK() || Runner::error("$problem: " . ($this->statusText)($status));
+            if (!$status->isOK()) {
+                // Rare after isValidMove(), so not tested.
+                // @codeCoverageIgnoreStart
+                $problem = "Can't move page '{$from->getPrefixedText()}'";
+                Runner::error("$problem: " . ($this->statusText)($status));
+                // @codeCoverageIgnoreEnd
+            }
             $index > 0 && Runner::progress(
                 "Moved page '{$from->getPrefixedText()}' to '{$to->getPrefixedText()}'."
             );

@@ -50,7 +50,7 @@ Constraints that follow from loading MediaWiki in the same process:
 - Call MediaWiki only through `MediaWikiServices` (`getWikiPageFactory()`, `getPageUpdaterFactory()`, `getMovePageFactory()`, …). Avoid deprecated globals and static helpers, because they break between 1.43 and the next LTS.
 - Writes go through `PageUpdater` with an explicit actor and edit summary, so they show up in page history and recent changes like normal edits.
 
-Coverage must stay at 100%, so helpers are added together with their first caller. `@codeCoverageIgnore` is only for code that can't run by design, such as a method a parent class requires but nothing calls; tests cover everything else.
+Coverage must stay at 100%, so helpers are added together with their first caller. `@codeCoverageIgnore` is only for code that can't run by design, such as a method a parent class requires but nothing calls, and for failures that tests can't reasonably provoke, such as MediaWiki refusing a write right after its own check allowed it. A comment beside it gives the reason. Tests cover everything else; don't squeeze an untested branch into one line so that it counts as covered.
 
 `Command` holds small helpers that aren't tied to one topic, such as `namespace()`, `limit()`, `performer()` and `statusText()`. Larger logic that several commands share goes into a small final class in `src/` (outside `src/Command/`, so it isn't taken for a command), which the commands create with the services they need: `Groups` serves `user`, `group` and `right`. A closed set of option values that several commands share is a backed enum whose `fromOption()` checks the option and names the valid values, like `Format` for `--format`; an option of a single command keeps its values in a constant. Both check the value with `Command::known()`, which words the error for all of them.
 
@@ -69,7 +69,7 @@ Tests come in two layers:
 
 Behat notes:
 
-- The test wiki sets `$wgDevelopmentWarnings`, so a deprecated MediaWiki call prints a PHP notice, and `When I run` and `When I try` fail on any `Deprecated:` or `Notice:` line in the output.
+- The test wiki sets `$wgDevelopmentWarnings`, so a deprecated MediaWiki call prints a PHP notice, and `When I run` and `When I try` fail on any `Deprecated:` or `Notice:` line in the output. They also fail on a line that starts with `Error:` if the return code is 0, so a scenario that checks the error message doesn't have to check the code too.
 - Always run Behat with `--no-interaction` (`composer test` does). A step without a definition otherwise waits for an answer at a prompt and never finishes.
 - Don't escape quotes inside a `When I run "…"` step; that breaks the step match. Write SQL to a file with `Given a file "/tmp/x.sql" with:` and run `mw maint sql /tmp/x.sql`.
 - IDs differ between MediaWiki versions (from 1.44 on, user 1 is "MediaWiki default", not Admin) and with SMW, whose install adds pages and revisions, so don't depend on them. `Then STDOUT should be like:` takes `{id}` for any ID, `{timestamp}` for any timestamp and `{seconds}` for any duration; SQL checks select pages by title.

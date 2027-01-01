@@ -103,7 +103,7 @@ Feature: Command packages and extension commands
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error:
+      Error: Can't install package 'invalid-pkg-name': Composer exited with code 1.
       """
     Given a file "/tmp/empty-cmd-pkg/composer.json" with:
       """

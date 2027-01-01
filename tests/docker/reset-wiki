@@ -12,7 +12,7 @@ rm -rf /var/www/html/scenario
 # it up, and the files of `mw export --format=wikitext`.
 rm -rf /root/.mw/cache /root/.mw/backups /tmp/mw-cli-wiki /tmp/mw-cli-download* /tmp/mw-cli-install* /dev/shm/.mw /dev/shm/fill /tmp/wikitext
 # Extensions and skins that the `mw extension install` and `mw skin install` scenarios install,
-# and the activation scenarios create.
+# and the list and activation scenarios create.
 rm -rf /var/www/html/extensions/MwCliTest* /var/www/html/extensions/123 /var/www/html/skins/MwCliTest*
 # A stand-in for PsySH, which the test wiki lacks (it's installed without dev packages).
 rm -rf /var/www/html/vendor/psy

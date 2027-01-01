@@ -2,11 +2,11 @@ Feature: List extensions
 
   Background:
     # Extensions of our own, so the test doesn't depend on what MediaWiki bundles.
-    Given a file "/var/www/html/extensions/TestAlpha/extension.json" with:
+    Given a file "/var/www/html/extensions/MwCliTestAlpha/extension.json" with:
       """
-      {"name": "TestAlpha", "version": "1.2.3", "manifest_version": 2}
+      {"name": "MwCliTestAlpha", "version": "1.2.3", "manifest_version": 2}
       """
-    And a file "/var/www/html/extensions/TestBeta/extension.json" with:
+    And a file "/var/www/html/extensions/MwCliTestBeta/extension.json" with:
       """
       {"manifest_version": 2}
       """
@@ -28,11 +28,11 @@ Feature: List extensions
       """
     And STDOUT should contain:
       """
-      TestAlpha,inactive,1.2.3
+      MwCliTestAlpha,inactive,1.2.3
       """
     And STDOUT should contain:
       """
-      TestBeta,inactive,
+      MwCliTestBeta,inactive,
       """
     # Skins are loaded too, but they aren't extensions.
     And STDOUT should not contain:
@@ -72,28 +72,26 @@ Feature: List extensions
       """
       Error: Invalid status 'loaded'. Use one of: active, inactive.
       """
-    When I run "rm -r /var/www/html/extensions/TestAlpha /var/www/html/extensions/TestBeta"
 
   Scenario: A broken extension.json is skipped with a warning
-    Given a file "/var/www/html/extensions/TestBroken/extension.json" with:
+    Given a file "/var/www/html/extensions/MwCliTestBroken/extension.json" with:
       """
       {
       """
     When I run "mw extension list --field=name"
     Then STDERR should contain:
       """
-      Warning: Skipped '/var/www/html/extensions/TestBroken/extension.json': it isn't valid JSON.
+      Warning: Skipped '/var/www/html/extensions/MwCliTestBroken/extension.json': it isn't valid JSON.
       """
     And STDOUT should not contain:
       """
-      TestBroken
+      MwCliTestBroken
       """
     When I run "mw extension list --status=active --field=name 2>&1"
     Then STDOUT should not contain:
       """
       Warning
       """
-    When I run "rm -r /var/www/html/extensions/TestAlpha /var/www/html/extensions/TestBeta /var/www/html/extensions/TestBroken"
 
   Scenario: Installed extensions are activated and deactivated
     Given a file "/var/www/html/extensions/MwCliTestNeeded/extension.json" with:

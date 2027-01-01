@@ -195,6 +195,22 @@ Feature: Manage user accounts
       Error: User 'Nobody' doesn't exist.
       """
 
+  Scenario: Temporary accounts can't be in groups
+    # Renamed in the database, as mw doesn't create temporary accounts.
+    Given a file "/tmp/temp.sql" with:
+      """
+      UPDATE user SET user_name = '~2026-1' WHERE user_name = 'Alice';
+      UPDATE actor SET actor_name = '~2026-1' WHERE actor_name = 'Alice';
+      """
+    When I run "mw user create Alice && mw maint sql /tmp/temp.sql"
+    And I run "printf '$wgAutoCreateTempUser[\047known\047] = true;\n' >> LocalSettings.php"
+    And I try "mw user add-group '~2026-1' bot"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: User '~2026-1' is a temporary account.
+      """
+
   Scenario: Update a user
     When I run "mw user create Alice"
     And I run "mw user update Alice --email=alice@example.org --real-name='Alice Example'"
