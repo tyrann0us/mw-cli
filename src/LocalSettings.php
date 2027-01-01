@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace MwCli;
 
 /**
- * Edits LocalSettings.php by its PHP tokens. Used by `mw config set` and to activate, deactivate
- * and update extensions and skins.
+ * Edits LocalSettings.php by its PHP tokens. Used by `mw config set` and `mw config delete`,
+ * and to activate, deactivate and update extensions and skins.
  *
  * @internal
  */
 final class LocalSettings
 {
+    /**
+     * A global that updateFile()'s check finds the new value in.
+     */
+    public const TRIAL = 'wgMwCliTrial';
+
     private const ASSIGNMENTS = [
         T_PLUS_EQUAL, T_MINUS_EQUAL, T_MUL_EQUAL, T_DIV_EQUAL, T_CONCAT_EQUAL,
         T_MOD_EQUAL, T_AND_EQUAL, T_OR_EQUAL, T_XOR_EQUAL, T_SL_EQUAL,
@@ -25,20 +30,73 @@ final class LocalSettings
      * in the web root with the database password. The checked contents are then written over
      * the original in place, because rename() would replace its owner, group and symlink, and
      * the web server might not be able to read the new file.
+     *
+     * @param \Closure(string):void|null $check Gets the new contents, which also assign the value
+     * to the global TRIAL, and fails to refuse them.
      */
     public static function updateFile(
         string $file,
-        string $name,
+        SettingName $name,
         string $expr,
         ?string $anchor = null,
-        string $placement = 'after'
+        string $placement = 'after',
+        ?\Closure $check = null
     ): bool {
 
         $contents = self::read($file);
         [$updated, $added] = self::rewrite($contents, $name, $expr, $anchor, $placement);
         self::checkSyntax($file, $updated);
+        if ($check !== null) {
+            $trial = '$' . self::TRIAL . " = $expr";
+            $check(self::rewrite($contents, $name, $trial, $anchor, $placement)[0]);
+        }
         self::write($file, $contents, $updated);
         return $added;
+    }
+
+    /**
+     * Removes the assignment to $name from a LocalSettings.php file, and its line if nothing else
+     * is on it. It has to be the only code in the file that writes $name, a key in it or an array
+     * it is in: after removing one of several, the setting wouldn't be back at its default.
+     *
+     * @param bool $hasDefault Whether the setting has a value before the file sets it. Otherwise
+     * no later line may use it, because the variable wouldn't exist there.
+     * @param \Closure(string):mixed|null $check Gets the new contents, and fails to refuse them.
+     */
+    public static function deleteFrom(
+        string $file,
+        SettingName $name,
+        bool $hasDefault,
+        ?\Closure $check = null
+    ): void {
+
+        $contents = self::read($file);
+        $tokens = token_get_all($contents);
+        $base = basename($file);
+        $offsets = self::offsets($tokens);
+        $lines = static fn (array $indices): string => implode(', ', array_unique(array_map(
+            static fn (int $index): int => substr_count($contents, "\n", 0, $offsets[$index]) + 1,
+            $indices
+        )));
+        $writes = self::writes($tokens, $name);
+        $writes === [] && Runner::error("Setting '$name' isn't set in $base.");
+        if (count($writes) > 1) {
+            Runner::error("Can't delete '$name': $base writes it more than once. See line "
+                . "{$lines($writes)}.");
+        }
+        $match = self::findAssignment($tokens, $name);
+        if ($match === null || !self::canReplace($tokens, $match[2], $match[3], $name)) {
+            Runner::error("Can't delete '$name': line {$lines($writes)} of $base writes it, but "
+                . 'not as a plain assignment outside of any block.');
+        }
+        $uses = $hasDefault ? [] : array_keys(self::uses($tokens, $name, $match[3]));
+        $uses === [] || Runner::error("Can't delete '$name': it has no default while $base runs, "
+            . "and later code uses it. See line {$lines($uses)}.");
+        $range = self::lineRange($contents, $offsets[$match[2]], $match[1]);
+        $updated = substr_replace($contents, '', ...$range);
+        self::checkSyntax($file, $updated);
+        $check === null || $check($updated);
+        self::write($file, $contents, $updated);
     }
 
     /**
@@ -285,10 +343,42 @@ final class LocalSettings
     }
 
     /**
+     * Writes the contents to a private PHP file that MediaWiki can load instead of $file, and
+     * returns its path. Outside of the web root, as for the syntax check, so __DIR__, __FILE__
+     * and MW_CONFIG_FILE are replaced with the paths they have in $file. In a folder of its own,
+     * because PHP also looks for included files next to it, and everyone can put files into the
+     * folder around it.
+     */
+    public static function copy(string $file, string $contents): string
+    {
+        // PHP resolves symlinks in both.
+        $file = (string) realpath($file);
+        $paths = [T_DIR => dirname($file), T_FILE => $file];
+        $code = '';
+        foreach (token_get_all($contents) as $token) {
+            $text = is_array($token) ? $token[1] : $token;
+            $path = $text === 'MW_CONFIG_FILE' ? $file : ($paths[$token[0]] ?? null);
+            $code .= $path === null ? $text : var_export($path, true);
+        }
+        $tmpDir = sys_get_temp_dir();
+        $folder = "$tmpDir/mw-" . bin2hex(random_bytes(8));
+        $copy = "$folder/LocalSettings.php";
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Runner::error() reports it.
+        $wrote = @mkdir($folder, 0700) && @file_put_contents($copy, $code) !== false;
+        // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- best effort; the error follows.
+        $wrote || (@unlink($copy) && @rmdir($folder));
+        $wrote || Runner::error("Can't write a temporary file in '$tmpDir'.");
+        return $copy;
+    }
+
+    /**
      * Writes $updated over $file, which holds $contents.
      */
     public static function write(string $file, string $contents, string $updated): void
     {
+        if (self::read($file) !== $contents) {
+            Runner::error("'$file' was changed meanwhile, so nothing was written. Try again.");
+        }
         // A write that fails halfway leaves the file cut off, so the original goes back.
         // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Runner::error() reports it.
         $saved = @file_put_contents($file, $updated, LOCK_EX) === strlen($updated);
@@ -334,7 +424,7 @@ final class LocalSettings
      */
     public static function rewrite(
         string $contents,
-        string $name,
+        SettingName $name,
         string $expr,
         ?string $anchor = null,
         string $placement = 'after'
@@ -342,10 +432,10 @@ final class LocalSettings
 
         $tokens = token_get_all($contents);
         $match = self::findAssignment($tokens, $name);
-        $statement = "\$$name = $expr;";
         if ($match !== null && self::canReplace($tokens, $match[2], $match[3], $name)) {
+            // The left side stays as written, such as a key that is a constant.
             $suffix = $match[4] ? ' ' : '';
-            $updated = substr($contents, 0, $match[0]) . $statement . $suffix;
+            $updated = substr($contents, 0, $match[0]) . "= $expr;$suffix";
             return [$updated . substr($contents, $match[1]), false];
         }
         $insertAt = $anchor === null
@@ -359,11 +449,11 @@ final class LocalSettings
                     : "Anchor '$anchor' isn't at a top-level statement boundary."
             );
         }
-        if (self::hasWriteAfter($tokens, $tokenIndex, $name)) {
+        if (self::writes($tokens, $name, $tokenIndex) !== []) {
             Runner::error("Setting '$name' is written later in the file. Change it there, or use "
                 . '--anchor to add the new line after it.');
         }
-        return [self::insertLine($contents, $insertAt, $statement), true];
+        return [self::insertLine($contents, $insertAt, "{$name->code()} = $expr;"), true];
     }
 
     /**
@@ -377,42 +467,41 @@ final class LocalSettings
     }
 
     /**
-     * Byte range, token indices, and close-tag flag of the last top-level `$name = ...;`
-     * assignment.
+     * The last top-level assignment `$name = ...;` to exactly this setting or key: the byte
+     * offsets of its `=` and its end, its first and last token index, and whether a close tag
+     * ends it.
      *
      * @param array<int,array{0:int,1:string,2:int}|string> $tokens
      * @return array{0:int,1:int,2:int,3:int,4:bool}|null
      */
-    private static function findAssignment(array $tokens, string $name): ?array
+    private static function findAssignment(array $tokens, SettingName $name): ?array
     {
         $depths = self::tokenDepths($tokens);
-        $offset = 0;
-        $start = null;
+        $offsets = self::offsets($tokens);
+        $equals = null;
         $startToken = 0;
         $match = null;
-        $count = count($tokens);
 
-        for ($i = 0; $i < $count; $i++) {
-            $token = $tokens[$i];
-            $text = is_array($token) ? $token[1] : $token;
-            $depth = $depths[$i];
-            if ($start !== null && $depth === 0 && $token === ';') {
-                $match = [$start, $offset + 1, $startToken, $i, false];
-                $start = null;
-            } elseif ($start !== null && $depth === 0 && is_array($token) && $token[0] === T_CLOSE_TAG) {
-                $match = [$start, $offset, $startToken, $i - 1, true];
-                $start = null;
+        foreach ($tokens as $i => $token) {
+            if ($depths[$i] !== 0) {
+                continue;
+            }
+            $target = self::target($tokens, $i);
+            if ($equals !== null && $token === ';') {
+                $match = [$equals, $offsets[$i + 1], $startToken, $i, false];
+                $equals = null;
+            } elseif ($equals !== null && is_array($token) && $token[0] === T_CLOSE_TAG) {
+                $match = [$equals, $offsets[$i], $startToken, $i - 1, true];
+                $equals = null;
             } elseif (
-                is_array($token)
-                && $token[0] === T_VARIABLE
-                && $depth === 0
-                && $token[1] === "\$$name"
-                && self::nonTrivia($tokens, $i + 1) === '='
+                $target !== null
+                && $target[0] === $name->global
+                && $target[1] === $name->keys
+                && ($tokens[$target[2]] ?? null) === '='
             ) {
-                $start = $offset;
+                $equals = $offsets[$target[2]];
                 $startToken = $i;
             }
-            $offset += strlen($text);
         }
         return $match;
     }
@@ -425,7 +514,7 @@ final class LocalSettings
      *
      * @param array<int,array{0:int,1:string,2:int}|string> $tokens
      */
-    private static function canReplace(array $tokens, int $startToken, int $endToken, string $name): bool
+    private static function canReplace(array $tokens, int $startToken, int $endToken, SettingName $name): bool
     {
         if (!self::isBoundaryToken(self::nonTrivia($tokens, $startToken - 1, -1))) {
             return false;
@@ -435,7 +524,7 @@ final class LocalSettings
         for ($i = $startToken; $i <= $endToken; $i++) {
             $assignments += self::isAssignment($tokens[$i]) ? 1 : 0;
         }
-        return $assignments === 1 && !self::hasWriteAfter($tokens, $endToken + 1, $name);
+        return $assignments === 1 && self::writes($tokens, $name, $endToken + 1) === [];
     }
 
     /**
@@ -515,26 +604,280 @@ final class LocalSettings
     }
 
     /**
+     * The token indices, from $from on, of the code that changes $name.
+     *
      * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @return list<int>
      */
-    private static function hasWriteAfter(array $tokens, int $fromIndex, string $name): bool
+    private static function writes(array $tokens, SettingName $name, int $from = 0): array
     {
-        $count = count($tokens);
-        for ($i = $fromIndex; $i < $count; $i++) {
-            $token = $tokens[$i];
-            if (!is_array($token) || $token[0] !== T_VARIABLE || $token[1] !== "\$$name") {
+        $writes = [];
+        foreach (self::uses($tokens, $name, $from) as $i => $next) {
+            self::isWrite($tokens, $i, $next) && $writes[] = $i;
+        }
+        return $writes;
+    }
+
+    /**
+     * The code from $from on that names $name, a key in it, or an array it is in: the index of
+     * the variable, and of the first token after its keys. Another key of the same array doesn't
+     * count. A name or key that only PHP can work out, such as a variable, could be any.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @return array<int,int>
+     */
+    private static function uses(array $tokens, SettingName $name, int $from): array
+    {
+        $uses = [];
+        for ($i = $from; isset($tokens[$i]); $i++) {
+            // "${wgA}" in a string.
+            if ($tokens[$i][0] === T_STRING_VARNAME && $tokens[$i][1] === $name->global) {
+                $uses[$i] = $i + 1;
                 continue;
             }
-            $prev = self::nonTrivia($tokens, $i - 1, -1);
-            if (is_array($prev) && in_array($prev[0], [T_INC, T_DEC], true)) {
-                return true;
+            $target = self::target($tokens, $i);
+            if ($target === null || !in_array($target[0], [null, $name->global], true)) {
+                continue;
             }
-            $next = self::tokenAfterSubscripts($tokens, $i + 1);
-            if ($next !== null && self::isAssignment($next)) {
-                return true;
+            $overlaps = true;
+            foreach (array_slice($name->keys, 0, count($target[1])) as $level => $key) {
+                $overlaps = $overlaps && in_array($target[1][$level], [null, $key], true);
+            }
+            $overlaps && $uses[$i] = $target[2];
+        }
+        return $uses;
+    }
+
+    /**
+     * The global that the variable at $index names, its keys, and the index of the first token
+     * after them. `$GLOBALS['wgA']` and `${'wgA'}` are $wgA. A global or key is null if its value
+     * isn't known, as in `$$name`.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @return array{0:int|string|null,1:list<int|string|null>,2:int}|null
+     */
+    private static function target(array $tokens, int $index): ?array
+    {
+        $token = $tokens[$index];
+        if ($token !== '$' && (!is_array($token) || $token[0] !== T_VARIABLE)) {
+            return null;
+        }
+        // After a `$`, the name is the code in braces, or a variable, which leaves no code.
+        $last = $token === '$' ? self::closingBracket($tokens, $index + 1) : $index;
+        $code = array_slice($tokens, $index + 2, max(0, $last - $index - 2));
+        $keys = [];
+        for ($i = $last + 1; isset($tokens[$i]); $i++) {
+            if (self::isTrivia($tokens[$i])) {
+                continue;
+            }
+            if ($tokens[$i] !== '[') {
+                break;
+            }
+            $close = self::closingBracket($tokens, $i);
+            $keys[] = self::keyValue(array_slice($tokens, $i + 1, $close - $i - 1));
+            $i = $close;
+        }
+        $global = match ($token[1] ?? null) {
+            null => self::keyValue($code),
+            '$GLOBALS' => array_shift($keys),
+            default => substr($token[1], 1),
+        };
+        return [$global, $keys, $i];
+    }
+
+    /**
+     * The array key that the code between two brackets stands for, or null if that isn't a plain
+     * string, integer or constant.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function keyValue(array $tokens): int|string|null
+    {
+        $code = array_values(array_filter(
+            $tokens,
+            static fn (array|string $token): bool => !self::isTrivia($token)
+        ));
+        $sign = ($code[0] ?? null) === '-' ? '-' : '';
+        $code = array_slice($code, strlen($sign));
+        $token = $code[0] ?? null;
+        if (count($code) !== 1 || !is_array($token)) {
+            return null;
+        }
+        if ($token[0] === T_LNUMBER) {
+            // Not octal, hexadecimal or with underscores.
+            $decimal = preg_match('/^(0|[1-9]\d{0,17})$/', $token[1]) === 1;
+            return $decimal ? (int) "$sign$token[1]" : null;
+        }
+        $value = match ($sign === '' ? $token[0] : null) {
+            T_CONSTANT_ENCAPSED_STRING => SettingName::unquote($token[1]),
+            T_STRING => defined($token[1]) ? constant($token[1]) : null,
+            default => null,
+        };
+        return is_int($value) || is_string($value) ? SettingName::key($value) : null;
+    }
+
+    /**
+     * Whether the variable at $index, whose keys end before $next, is changed there: assigned,
+     * counted up or down, unset, taken by reference, or filled by list(), [...] or foreach.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function isWrite(array $tokens, int $index, int $next): bool
+    {
+        [$before, $operand] = self::twoBefore($tokens, $index);
+        // After a value, & is the bitwise operator.
+        $values = [T_VARIABLE, T_STRING, T_LNUMBER, ')', ']', '}'];
+        $takes = $before === T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG
+            && !in_array($operand, $values, true);
+        return $takes || in_array($before, [T_INC, T_DEC], true)
+            || (isset($tokens[$next]) && self::isAssignment($tokens[$next]))
+            || self::isChangedInBrackets($tokens, $index, $next);
+    }
+
+    /**
+     * The types of the last two tokens before $index that aren't spaces or comments.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     * @return array{0:int|string|null,1:int|string|null}
+     */
+    private static function twoBefore(array $tokens, int $index): array
+    {
+        $types = [];
+        for ($i = $index - 1; $i >= 0 && count($types) < 2; $i--) {
+            if (!self::isTrivia($tokens[$i])) {
+                $types[] = is_array($tokens[$i]) ? $tokens[$i][0] : $tokens[$i];
             }
         }
-        return false;
+        return [$types[0] ?? null, $types[1] ?? null];
+    }
+
+    /**
+     * Whether the variable at $index is in unset(), list() or foreach's `as`, in an array that is
+     * assigned to, such as `[ $wgA, $wgB ] = …`, or passed by reference. Looks at the brackets
+     * around it, from the inside out.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function isChangedInBrackets(array $tokens, int $index, int $next): bool
+    {
+        $i = self::opener($tokens, $index);
+        while (($tokens[$i] ?? null) === '[') {
+            $before = self::nonTrivia($tokens, $i - 1, -1);
+            $type = is_array($before) ? $before[0] : $before;
+            // The variable is only in the key of another one, as in `$a[$wgA] = 1`.
+            if (in_array($type, [T_VARIABLE, T_STRING, ']'], true)) {
+                return false;
+            }
+            if (self::nonTrivia($tokens, self::closingBracket($tokens, $i) + 1) === '=') {
+                return true;
+            }
+            $i = self::opener($tokens, $i);
+        }
+        $open = $tokens[$i] ?? null;
+        $before = self::nonTrivia($tokens, $i - 1, -1);
+        if ($open !== '(' || !is_array($before)) {
+            return is_array($open) && $open[0] === T_AS;
+        }
+        return match ($before[0]) {
+            T_UNSET, T_LIST => true,
+            T_FOREACH => self::loopsByReference($tokens, $i, $next),
+            default => self::takesReference($tokens, $i, $index, $next),
+        };
+    }
+
+    /**
+     * Whether the variable before $next is what the foreach whose `(` is at $open goes through,
+     * and its items are references, as in `foreach ( $wgA as &$item )`.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function loopsByReference(array $tokens, int $open, int $next): bool
+    {
+        $items = array_slice($tokens, $next, max(0, self::closingBracket($tokens, $open) - $next));
+        $types = array_map(static fn (array|string $token): int|string
+            => is_array($token) ? $token[0] : $token, $items);
+        return ($types[0] ?? null) === T_AS
+            && in_array(T_AMPERSAND_FOLLOWED_BY_VAR_OR_VARARG, $types, true);
+    }
+
+    /**
+     * Whether the variable at $index is an argument that the function called at $open takes by
+     * reference, such as the array of array_push() or sort().
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function takesReference(array $tokens, int $open, int $index, int $next): bool
+    {
+        $before = self::nonTrivia($tokens, $open - 1, -1);
+        $function = is_array($before) ? ltrim($before[1], '\\') : '';
+        $isArgument = in_array(self::nonTrivia($tokens, $index - 1, -1), ['(', ','], true)
+            && in_array($tokens[$next] ?? null, [')', ','], true);
+        // A method or class can have the name of a function.
+        $noFunction = [T_OBJECT_OPERATOR, T_NULLSAFE_OBJECT_OPERATOR, T_DOUBLE_COLON, T_NEW];
+        $isMethod = in_array(self::twoBefore($tokens, $open)[1], $noFunction, true);
+        if (!$isArgument || $isMethod || !function_exists($function)) {
+            return false;
+        }
+        $position = 0;
+        for ($i = $open + 1; $i < $index; $i++) {
+            $isBracket = self::bracketDelta($tokens[$i]) > 0;
+            $i = $isBracket ? self::closingBracket($tokens, $i) : $i;
+            $position += $tokens[$i] === ',' ? 1 : 0;
+        }
+        $parameters = (new \ReflectionFunction($function))->getParameters();
+        // The last parameter may take any number of arguments, as in array_multisort().
+        $parameter = $parameters[min($position, count($parameters) - 1)] ?? null;
+        return $parameter !== null && $parameter->isPassedByReference();
+    }
+
+    /**
+     * The index of the innermost bracket that is open at $index, or of a `;` or foreach's `as`
+     * after it; -1 if there is none.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function opener(array $tokens, int $index): int
+    {
+        $depth = 0;
+        for ($i = $index - 1; $i >= 0; $i--) {
+            $token = $tokens[$i];
+            $delta = self::bracketDelta($token);
+            $stops = $delta > 0 || $token === ';' || (is_array($token) && $token[0] === T_AS);
+            if ($depth === 0 && $stops) {
+                break;
+            }
+            $depth -= $delta;
+        }
+        return $i;
+    }
+
+    /**
+     * The index of the bracket that closes the one at $index, or of the end.
+     *
+     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
+     */
+    private static function closingBracket(array $tokens, int $index): int
+    {
+        $depth = 0;
+        for ($i = $index; isset($tokens[$i]); $i++) {
+            $depth += self::bracketDelta($tokens[$i]);
+            if ($depth === 0) {
+                break;
+            }
+        }
+        return $i;
+    }
+
+    /**
+     * @param array{0:int,1:string,2:int}|string $token
+     */
+    private static function bracketDelta(array|string $token): int
+    {
+        return match ($token) {
+            '(', '[' => 1,
+            ')', ']' => -1,
+            default => self::braceDelta($token),
+        };
     }
 
     /**
@@ -543,32 +886,6 @@ final class LocalSettings
     private static function isAssignment(array|string $token): bool
     {
         return $token === '=' || (is_array($token) && in_array($token[0], self::ASSIGNMENTS, true));
-    }
-
-    /**
-     * @param array<int,array{0:int,1:string,2:int}|string> $tokens
-     * @return array{0:int,1:string,2:int}|string|null
-     */
-    private static function tokenAfterSubscripts(array $tokens, int $index): array|string|null
-    {
-        $count = count($tokens);
-        $brackets = 0;
-        for ($i = $index; $i < $count; $i++) {
-            $token = $tokens[$i];
-            if (self::isTrivia($token)) {
-                continue;
-            }
-            if ($token === '[') {
-                $brackets++;
-                continue;
-            }
-            if ($brackets > 0) {
-                $brackets -= $token === ']' ? 1 : 0;
-                continue;
-            }
-            return $token;
-        }
-        return null;
     }
 
     /**

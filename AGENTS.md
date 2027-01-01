@@ -101,7 +101,7 @@ Commands look and behave alike, so a new command follows the existing ones:
   - for a talk page that moves with its page.
   - for ended sessions: the users log in again.
   - for replaced or removed extensions, skins and packages: they can be installed again, though local changes to their files are lost.
-  - in `user update`, `config set`, `db query`, `api`, `maint`, `eval` and `shell`: the user passes the change itself.
+  - in `user update`, `config set`, `config delete`, `db query`, `api`, `maint`, `eval` and `shell`: the user passes the change itself.
   - in `job run`: it runs what the wiki has queued.
 - Secrets such as passwords are read from stdin, never from argv.
 
