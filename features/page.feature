@@ -878,7 +878,7 @@ Feature: Read, edit and manage pages
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Can't restore page 'Baz': 
+      Error: Can't restore page 'Baz':
       """
     When I try "mw page undelete Foo Bar --yes"
     Then STDERR should contain:
