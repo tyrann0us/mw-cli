@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace MwCli;
 
+use Closure;
 use MediaWiki\Registration\ExtensionRegistry;
 use MediaWiki\Registration\VersionChecker;
 use MediaWiki\Shell\Shell;
@@ -77,6 +78,8 @@ final class ExtensionInstaller
      * @param bool $isUpdate Whether it updates installed ones, for the messages.
      * @param array<string,string> $pinned Names with the branch they were installed from, which
      * they keep instead of following MediaWiki's.
+     * @param (Closure(): Backups)|null $backups Where an update keeps the old versions. Without
+     * it, those that $force replaces are lost.
      */
     public function install(
         array $sources,
@@ -86,7 +89,8 @@ final class ExtensionInstaller
         bool $withDependencies,
         string $settings,
         bool $isUpdate = false,
-        array $pinned = []
+        array $pinned = [],
+        ?Closure $backups = null
     ): void {
 
         $sources = array_values(array_unique($sources));
@@ -99,6 +103,7 @@ final class ExtensionInstaller
         $staging = "$this->directory/.mw-install-$random";
         @mkdir($staging, 0755) || Runner::error("Can't create '$staging'.");
         $moves = [];
+        $saved = [];
         try {
             $pinned = self::pins($names, $branch, $pinned);
             $manifests = $this->stageNames($names, $release, $staging, $isUpdate, $pinned);
@@ -127,19 +132,99 @@ final class ExtensionInstaller
             $this->checkLive($live, array_keys($manifests), "$staging/new");
             $update = $activate ? $this->settingsUpdate($all, $settings) : null;
             $names = array_keys($manifests);
-            $moves = $this->putInPlace($names, "$staging/new", $random, $settings, $update);
+            // All of them before the first one is replaced.
+            $saved = $this->backUp($names, $backups);
+            $moves = $this->moves($names, "$staging/new", $random);
+            $this->putInPlace($moves, $saved, $settings, $update);
         } finally {
             Package::removeDir($staging);
         }
         $activate && $this->report('Activated', $this->notActive($all), 0);
-        $count = count($manifests);
-        $done = $isUpdate ? 'Updated' : 'Installed';
-        Runner::success("$done $count of $count {$this->kind()}s.");
+        $this->reportInstalled(count($manifests), $isUpdate, $saved);
         $this->warnAboutRest($manifests, $live);
+        $this->removeOld($moves, $saved, $backups);
+    }
+
+    /**
+     * @param array<string,string> $saved The backups of an update, by name.
+     */
+    private function reportInstalled(int $count, bool $isUpdate, array $saved): void
+    {
+        $done = $isUpdate ? 'Updated' : 'Installed';
+        $where = match (count($saved)) {
+            0 => '',
+            1 => " The backup is in '" . current($saved) . "'.",
+            default => " The backups are in '" . dirname(current($saved), 2) . "'.",
+        };
+        Runner::success("$done $count of $count {$this->kind()}s.$where");
+    }
+
+    /**
+     * Removes the directories that the new ones replaced, and for an update the backups beyond
+     * the newest.
+     *
+     * @param array<string,array{0:string,1:string}> $moves As swap() takes them.
+     * @param array<string,string> $saved The backups of an update, by name.
+     * @param (Closure(): Backups)|null $backups
+     */
+    private function removeOld(array $moves, array $saved, ?Closure $backups): void
+    {
         foreach ($moves as [, $old]) {
             Package::removeDir($old);
             is_dir($old) && Runner::warning("Can't remove all of '$old'.");
         }
+        foreach ($saved as $name => $backup) {
+            $backups === null || $backups()->prune($this->backupName($name), $backup);
+        }
+    }
+
+    /**
+     * Copies installed ones into the backups, and returns the paths by name. One without a
+     * version in its manifest gets its commit instead. If one can't be copied, the others'
+     * backups go too, so that a full disk doesn't get fuller with every try. Does nothing
+     * without $backups, as for an install. Asks for the directory only now, as an update that
+     * finds nothing to do needs none.
+     *
+     * @param list<string> $names
+     * @param (Closure(): Backups)|null $backups
+     * @return array<string,string>
+     */
+    private function backUp(array $names, ?Closure $backups): array
+    {
+        if ($backups === null) {
+            return [];
+        }
+        $saved = [];
+        try {
+            $backups = $backups();
+            foreach ($names as $name) {
+                $dir = "$this->directory/$name";
+                $version = $this->manifest($dir, $name)['version'] ?? '';
+                $version = is_scalar($version) ? (string) $version : '';
+                $commit = substr(self::installedCommit($dir, null)[0], 0, 7);
+                Runner::progress("Backing up {$this->kind()} '$name'...");
+                $saved[$name] = $backups->copyDir(
+                    $dir,
+                    $this->backupName($name),
+                    $version === '' ? $commit : $version
+                );
+            }
+        } catch (ExitException $exception) {
+            array_map(Package::removeDir(...), $saved);
+            Runner::error(
+                rtrim($exception->getMessage(), '.')
+                . '. Use --skip-backup to update without a backup.'
+            );
+        }
+        return $saved;
+    }
+
+    /**
+     * The name that Backups takes, such as extensions/Cite/Cite.
+     */
+    private function backupName(string $name): string
+    {
+        return "{$this->kind()}s/$name/$name";
     }
 
     /**
@@ -226,6 +311,7 @@ final class ExtensionInstaller
      * download.
      *
      * @param list<string> $names Directory names.
+     * @param (Closure(): Backups)|null $backups Where the old versions go, or null to lose them.
      * @return list<array{name:string,version:?string,update_version:string,branch:string}>
      */
     public function update(
@@ -233,7 +319,8 @@ final class ExtensionInstaller
         bool $all,
         ?string $branch,
         bool $dryRun,
-        string $settings
+        string $settings,
+        ?Closure $backups
     ): array {
 
         $manifests = $this->installedManifests($all ? $this->installedNames(null) : $names);
@@ -272,7 +359,8 @@ final class ExtensionInstaller
             false,
             $settings,
             true,
-            $pins
+            $pins,
+            $backups
         );
         return $rows;
     }
@@ -586,20 +674,13 @@ final class ExtensionInstaller
     }
 
     /**
-     * Writes the settings, then moves the directories in $new into place. Returns the moves.
+     * What to move for an install of $names from $new.
      *
      * @param list<string> $names
-     * @param array{0:string,1:string}|null $settingsUpdate From settingsUpdate().
      * @return array<string,array{0:string,1:string}> As swap() takes them.
      */
-    private function putInPlace(
-        array $names,
-        string $new,
-        string $random,
-        string $settings,
-        ?array $settingsUpdate
-    ): array {
-
+    private function moves(array $names, string $new, string $random): array
+    {
         // The old directories go outside the staging directory, so that one that can't be
         // moved back isn't removed with it.
         $moves = [];
@@ -607,12 +688,57 @@ final class ExtensionInstaller
             $old = "$this->directory/.mw-old-$name-$random";
             $moves["$this->directory/$name"] = ["$new/$name", $old];
         }
+        return $moves;
+    }
+
+    /**
+     * Writes the settings, then moves the new directories into place.
+     *
+     * @param array<string,array{0:string,1:string}> $moves As swap() takes them.
+     * @param array<string,string> $saved The backups of an update, by name.
+     * @param array{0:string,1:string}|null $settingsUpdate From settingsUpdate().
+     */
+    private function putInPlace(
+        array $moves,
+        array $saved,
+        string $settings,
+        ?array $settingsUpdate
+    ): void {
+
         // The settings first, so that a failed write leaves the directories as they were.
         $settingsUpdate === null || LocalSettings::write($settings, ...$settingsUpdate);
         $restore = $settingsUpdate === null ? [] : array_reverse($settingsUpdate);
         $undo = static fn () => $restore === [] || LocalSettings::write($settings, ...$restore);
-        self::swap($moves, $undo);
-        return $moves;
+        try {
+            self::swap($moves, $undo);
+        } catch (ExitException $exception) {
+            Runner::error($exception->getMessage() . self::dropBackups($moves, $saved));
+        }
+    }
+
+    /**
+     * Removes the backups of a failed update whose old version is in place again, so that they
+     * don't pile up with every try. Returns a sentence for each of the others, for the error.
+     *
+     * @param array<string,array{0:string,1:string}> $moves As swap() takes them.
+     * @param array<string,string> $saved By name.
+     */
+    public static function dropBackups(array $moves, array $saved): string
+    {
+        $message = '';
+        foreach ($moves as $to => [, $old]) {
+            $backup = $saved[basename($to)] ?? null;
+            if ($backup === null) {
+                continue;
+            }
+            // swap() moves the old version to $old, and back from there.
+            if (is_dir($to) && !file_exists($old)) {
+                Package::removeDir($backup);
+                continue;
+            }
+            $message .= " The old version of '$to' isn't back. Its backup is in '$backup'.";
+        }
+        return $message;
     }
 
     /**

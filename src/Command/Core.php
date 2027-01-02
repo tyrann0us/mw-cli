@@ -8,6 +8,7 @@ use Closure;
 use Composer\Semver\Semver;
 use MediaWiki\MainConfigNames;
 use MediaWiki\Registration\ExtensionRegistry;
+use MwCli\Backups;
 use MwCli\Command;
 use MwCli\DatabaseDump;
 use MwCli\Download;
@@ -318,9 +319,9 @@ class Core extends Command
      * Otherwise pages can show the text of lost edits. On SQLite, CACHE_DB can be a file of its
      * own, wikicache.sqlite.
      *
-     * After an update, only the wiki's newest 3 backups stay, and the cache keeps the tarballs
-     * of the newest 3 versions. `keep = 5` in ~/.mw/config.ini or mw.ini changes that number;
-     * `keep = 0` keeps everything.
+     * After an update, only the newest 3 backups of the wiki's MediaWiki stay, and the cache keeps
+     * the tarballs of the newest 3 versions. `keep = 5` in ~/.mw/config.ini or mw.ini changes
+     * that number; `keep = 0` keeps everything.
      *
      * ## OPTIONS
      *
@@ -441,7 +442,7 @@ class Core extends Command
         [$new, $removed] = [array_keys($new), array_keys($removed)];
         return function () use ($wiki, $source, $current, $target, $new, $removed, $skipDb): void {
             $backup = $this->replace($wiki, $source, $target, $new, $removed, $skipDb);
-            self::pruneBackups(dirname($backup), $this->cli->keep());
+            Backups::forWiki($this->cli)->prune('mediawiki', $backup);
             Runner::success(
                 "Updated MediaWiki from $current to $target. The backup is in '$backup'."
             );
@@ -824,7 +825,7 @@ class Core extends Command
         bool $skipDb
     ): string {
 
-        $backup = $this->backupDir() . '/mediawiki-' . MW_VERSION . '-' . date('YmdHis');
+        $backup = Backups::forWiki($this->cli)->path('mediawiki', MW_VERSION);
         // Known before anything changes, so a rollback after any step removes only these.
         $added = array_filter($new, static fn (string $path): bool => !is_file("$wiki/$path"));
         $readOnly = new ReadOnlyFile($this->services()->getMainConfig());
@@ -964,33 +965,6 @@ class Core extends Command
             is_writable($dir) ? '' : "Can't write to '$dir', so the update can't make the wiki "
                 . 'read-only.',
         ]));
-    }
-
-    /**
-     * ~/.mw/backups/<wiki path>, such as var%2Fwww%2Fw: each wiki has its own, so keep counts its
-     * backups only.
-     */
-    private function backupDir(): string
-    {
-        $name = rawurlencode(trim($this->cli->wikiPath(), '/'));
-        return dirname($this->cli->cacheDir()) . "/backups/$name";
-    }
-
-    /**
-     * Removes the backups in $dir beyond the newest $keep (0 keeps all). Only after an update
-     * that worked: after one that failed, its backup and the older ones may still be needed.
-     */
-    private static function pruneBackups(string $dir, int $keep): void
-    {
-        // Named mediawiki-<version>-<YmdHis>; the time at the end orders them.
-        $backups = glob("$dir/mediawiki-*") ?: [];
-        usort(
-            $backups,
-            static fn (string $one, string $two): int => strcmp(substr($two, -14), substr($one, -14))
-        );
-        foreach ($keep === 0 ? [] : array_slice($backups, $keep) as $backup) {
-            Package::removeDir($backup);
-        }
     }
 
     /**

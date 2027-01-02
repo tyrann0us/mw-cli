@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace MwCli\Command;
 
 use MediaWiki\MainConfigNames;
+use MwCli\Backups;
 use MwCli\Command;
 use MwCli\Download;
 use MwCli\ExtensionInstaller;
@@ -185,10 +186,25 @@ class Extension extends Command
      *
      * mediawiki.org's downloads include a gitinfo.json with their commit. When the download for
      * the branch has another commit, there is an update. Each extension with an update is replaced
-     * as `mw extension install --force` replaces it, after the same checks, and its old files
-     * go, including a vendor/ directory from composer install. A named extension without such a
-     * download, such as a git checkout, is refused; git pull updates a checkout. Warns about
-     * extensions that may need `mw core update-db`.
+     * as `mw extension install --force` replaces it, after the same checks. The new directory holds
+     * only the download, so local changes and a vendor/ directory from composer install are only
+     * in the backup. A named extension without such a download, such as a git checkout, is refused;
+     * git pull updates a checkout. Warns about extensions that may need `mw core update-db`.
+     *
+     * Before the first extension is replaced, the old version of each one is copied into
+     * ~/.mw/backups/. If that fails, none is updated. If the update fails later and puts the old
+     * versions back, it removes their backups. To go back, move the new version out of
+     * extensions/ and copy the backup to its place:
+     *
+     *       mv /var/www/w/extensions/Cite /tmp/
+     *       cp -Rp ~/.mw/backups/var%2Fwww%2Fw/extensions/Cite/Cite-1.0.0-20260102030405 \
+     *           /var/www/w/extensions/Cite
+     *
+     * That doesn't undo the changes `mw core update-db` made to the database. Back it up with
+     * `mw db export` before you run that.
+     *
+     * After an update, only the newest 3 backups of each updated extension stay. `keep = 5` in
+     * ~/.mw/config.ini or mw.ini changes that number; `keep = 0` keeps everything.
      *
      * ## OPTIONS
      *
@@ -204,6 +220,10 @@ class Extension extends Command
      *
      * [--dry-run]
      * : List the updates without installing them.
+     *
+     * [--skip-backup]
+     * : Don't back up the old versions, which are lost then. Needed if the home directory isn't
+     * writable, as for some web server users.
      *
      * [--format=<format>]
      * : Format of the --dry-run list: table, json, csv, yaml, ids or count.
@@ -224,7 +244,11 @@ class Extension extends Command
         $branch = isset($assocArgs['branch']) ? (string) $assocArgs['branch'] : null;
         $dryRun = !empty($assocArgs['dry-run']);
         $installer = $this->installer();
-        $rows = $installer->update(array_values($args), $all, $branch, $dryRun, MW_CONFIG_FILE);
+        $backups = empty($assocArgs['skip-backup'])
+            ? fn (): Backups => Backups::forWiki($this->cli)
+            : null;
+        $args = array_values($args);
+        $rows = $installer->update($args, $all, $branch, $dryRun, MW_CONFIG_FILE, $backups);
         $fields = ['name', 'version', 'update_version'];
         $dryRun && Formatter::items($rows, $assocArgs, $fields, ids: 'name');
     }

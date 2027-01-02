@@ -83,4 +83,29 @@ class ExtensionInstallerTest extends TestCase
         $this->assertFalse(is_link("$this->dir/link"));
         $this->assertSame('old', file_get_contents("$this->dir/A/version"));
     }
+
+    public function testDropBackupsKeepsThoseWhoseOldVersionIsNotBack(): void
+    {
+        // A is back. B's old version is still where it was moved to, and C's directory is gone.
+        foreach (['B', 'old-B', 'backups/A/sub', 'backups/B', 'backups/C', 'backups/D'] as $dir) {
+            mkdir("$this->dir/$dir", 0755, true);
+        }
+        $moves = $saved = [];
+        foreach (['A', 'B', 'C', 'Unsaved'] as $name) {
+            $moves["$this->dir/$name"] = ["$this->dir/new/$name", "$this->dir/old-$name"];
+        }
+        foreach (['A', 'B', 'C'] as $name) {
+            $saved[$name] = "$this->dir/backups/$name";
+        }
+        $this->assertSame(
+            " The old version of '$this->dir/B' isn't back. "
+            . "Its backup is in '$this->dir/backups/B'."
+            . " The old version of '$this->dir/C' isn't back. "
+            . "Its backup is in '$this->dir/backups/C'.",
+            ExtensionInstaller::dropBackups($moves, $saved)
+        );
+        $left = array_map('basename', glob("$this->dir/backups/*") ?: []);
+        $this->assertSame(['B', 'C', 'D'], $left);
+        $this->assertFileExists("$this->dir/A/version");
+    }
 }

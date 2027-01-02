@@ -7,7 +7,7 @@ find /var/www/html/images -mindepth 1 -maxdepth 1 ! -name .htaccess ! -name READ
 # Scripts a scenario serves through the test wiki's web server, e.g. redirects for URL imports.
 rm -rf /var/www/html/scenario
 # Release tarballs that the `mw core verify-checksums` and `mw core update` scenarios downloaded,
-# the backups of `mw core update`, the copy of the wiki it updates, the releases `mw core download`
+# the backups of the update commands, the copy of the wiki it updates, the releases `mw core download`
 # unpacked, the wikis `mw core install` installed, what a scenario put into /dev/shm to fill
 # it up, and the files of `mw export --format=wikitext`.
 rm -rf /root/.mw/cache /root/.mw/backups /tmp/mw-cli-wiki /tmp/mw-cli-download* /tmp/mw-cli-install* /dev/shm/.mw /dev/shm/fill /tmp/wikitext
