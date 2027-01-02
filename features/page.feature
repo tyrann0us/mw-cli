@@ -616,12 +616,73 @@ Feature: Read, edit and manage pages
           [forever] => 0
       """
 
+  Scenario: Protect a missing page against creation
+    When I run "mw page protect Nope --create=autoconfirmed --expiry='1 week'"
+    Then STDOUT should be like:
+      """
+      Success: Changed the protection of page 'Nope': create=autoconfirmed until {timestamp}.
+      """
+    When I run "mw page protect Nope --create=sysop --reason=Spam"
+    Then STDOUT should be:
+      """
+      Success: Changed the protection of page 'Nope': create=sysop.
+      """
+    When I run "mw page protect Nope --create=sysop 2>&1"
+    Then STDOUT should be:
+      """
+      Warning: No change: the protection of page 'Nope' stays as it is.
+      """
+    When I run "mw user create Alice"
+    And I try "mw --user=Alice api edit --title=Nope --text=Text"
+    Then the return code should be 1
+    And STDOUT should contain:
+      """
+      {"error":{"code":"protectedpage",
+      """
+    When I run "mw page protect Nope --create=all"
+    Then STDOUT should be:
+      """
+      Success: Changed the protection of page 'Nope': create=all.
+      """
+    When I run "mw log list --type=protect --fields=action,title,comment --format=csv"
+    Then STDOUT should be:
+      """
+      action,title,comment
+      unprotect,Nope,
+      modify,Nope,Spam
+      protect,Nope,
+      """
+    When I run "mw --user=Alice api edit --title=Nope --text=Text"
+    And I run "mw page get Nope"
+    Then STDOUT should be:
+      """
+      Text
+      """
+
+  Scenario: Protect a file against new versions
+    When I run "echo Text | mw page create File:Pear.png"
+    And I run "mw page protect File:Pear.png --edit=autoconfirmed"
+    And I run "mw page protect File:Pear.png --upload=sysop"
+    Then STDOUT should be:
+      """
+      Success: Changed the protection of page 'File:Pear.png': edit=autoconfirmed, move=all, upload=sysop.
+      """
+    Given a file "/tmp/upload.sql" with:
+      """
+      SELECT pr_level FROM page_restrictions WHERE pr_type = 'upload';
+      """
+    When I run "mw maint sql /tmp/upload.sql"
+    Then STDOUT should contain:
+      """
+          [pr_level] => sysop
+      """
+
   Scenario: Protect checks its options
     When I try "mw page protect Main_Page"
     Then the return code should be 1
     And STDERR should contain:
       """
-      Error: Use --edit or --move.
+      Error: Use --create, --edit, --move or --upload.
       """
     When I try "mw page protect Main_Page --edit=nope"
     Then STDERR should contain:
@@ -633,10 +694,40 @@ Feature: Read, edit and manage pages
       """
       Error: Invalid expiry 'yesterday'. Use a future time like '1 week' or 'infinite'.
       """
-    When I try "mw page protect Nope --edit=sysop"
-    Then STDERR should contain:
+    When I try "mw page protect Nope --create=sysop --edit=sysop"
+    Then the return code should be 1
+    And STDERR should contain:
       """
-      Error: Page 'Nope' doesn't exist.
+      Error: Page 'Nope' doesn't exist. Only --create applies to a missing page.
+      """
+    When I try "mw page protect C# --create=sysop"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid title 'C#': it has a #.
+      """
+    When I try "mw page protect Main_Page --create=sysop"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Page 'Main Page' already exists. Use --edit or --move instead of --create.
+      """
+    When I try "mw page protect Main_Page --upload=sysop"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Page 'Main Page' isn't a file page. Use --edit or --move instead of --upload.
+      """
+    Given a file "/tmp/types.php" with:
+      """
+      $wgRestrictionTypes = [ 'create', 'edit' ];
+      """
+    When I run "cat /tmp/types.php >> LocalSettings.php"
+    And I try "mw page protect Main_Page --move=sysop"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid restriction type 'move'. Use one of: edit.
       """
 
   Scenario: Purge pages

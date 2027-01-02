@@ -1197,21 +1197,29 @@ class Page extends Command
     }
 
     /**
-     * Changes who may edit or move a page.
+     * Changes who may edit, move or create a page, or upload a file.
      *
      * Levels come from $wgRestrictionLevels, e.g. autoconfirmed or sysop. Use `all` to lift a
      * restriction. Restrictions you don't pass stay as they are.
+     *
+     * A page that doesn't exist can only be protected against creation, with --create.
      *
      * ## OPTIONS
      *
      * <title>
      * : Page title.
      *
+     * [--create=<level>]
+     * : Who may create the page. Only for a page that doesn't exist.
+     *
      * [--edit=<level>]
      * : Who may edit.
      *
      * [--move=<level>]
      * : Who may move.
+     *
+     * [--upload=<level>]
+     * : Who may upload a new version of the file. Only for an existing file page.
      *
      * [--expiry=<expiry>]
      * : When the new restrictions end, e.g. "1 week" or a date. Default: infinite.
@@ -1224,16 +1232,21 @@ class Page extends Command
      *     mw page protect Main_Page --edit=sysop --move=sysop --reason='High traffic'
      *     mw page protect Sandbox --edit=autoconfirmed --expiry='2 weeks'
      *     mw page protect Sandbox --edit=all
+     *     mw page protect 'Cheap pills' --create=sysop --reason='Repeatedly recreated'
+     *     mw page protect File:Logo.png --upload=sysop
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
      */
     public function protect(array $args, array $assocArgs): void
     {
-        $title = $this->existing([$args[0]])[0];
-        if (!isset($assocArgs['edit']) && !isset($assocArgs['move'])) {
-            Runner::error('Use --edit or --move.');
-        }
+        $title = $this->title($args[0]);
+        // It would protect the page named before the #, a different one.
+        str_contains($args[0], '#') && Runner::error("Invalid title '{$args[0]}': it has a #.");
+        // MediaWiki reads protections from a replica, also when it saves. Without the latest state,
+        // a level set just before would be lost, or a page just deleted would still exist.
+        $this->services()->getDBLoadBalancerFactory()->waitForReplication();
+        $this->checkRestrictionTypes($title, $assocArgs);
         $expiry = self::expiry((string) ($assocArgs['expiry'] ?? 'infinity'));
         [$limit, $expiries] = $this->restrictions($title, $assocArgs, $expiry);
         $cascade = $this->services()->getRestrictionStore()->areRestrictionsCascading($title);
@@ -1261,6 +1274,36 @@ class Page extends Command
                 . ($forever ? '' : ' until ' . self::timestamp($end));
         }
         Runner::success("Changed the protection of page '$name': " . implode(', ', $now) . '.');
+    }
+
+    /**
+     * Fails unless there is a restriction option and each one applies to the page. MediaWiki
+     * ignores those that don't, so the command would say that nothing changed.
+     *
+     * @param array<string,string|bool> $assocArgs
+     */
+    private function checkRestrictionTypes(Title $title, array $assocArgs): void
+    {
+        $given = array_values(array_intersect(
+            ['create', 'edit', 'move', 'upload'],
+            array_keys($assocArgs)
+        ));
+        $name = $title->getPrefixedText();
+        $exists = $title->exists();
+        $problem = match (true) {
+            !$given => 'Use --create, --edit, --move or --upload.',
+            !$exists && $given !== ['create'] =>
+                "Page '$name' doesn't exist. Only --create applies to a missing page.",
+            $exists && in_array('create', $given, true) =>
+                "Page '$name' already exists. Use --edit or --move instead of --create.",
+            in_array('upload', $given, true) && !$title->inNamespace(NS_FILE) =>
+                "Page '$name' isn't a file page. Use --edit or --move instead of --upload.",
+            default => null,
+        };
+        $problem === null || Runner::error($problem);
+        // $wgRestrictionTypes or an extension can leave out more types.
+        $types = $this->services()->getRestrictionStore()->listApplicableRestrictionTypes($title);
+        self::known($given, $types, 'restriction type');
     }
 
     /**
