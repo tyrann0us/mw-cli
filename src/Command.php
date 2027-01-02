@@ -427,13 +427,31 @@ abstract class Command
      */
     protected static function expiry(string $input): int|string
     {
-        $expiry = in_array($input, ExpiryDef::INFINITY_VALS, true) ? 'infinity' : strtotime($input);
-        if ($expiry === false || ($expiry !== 'infinity' && $expiry <= time())) {
+        $infinite = in_array($input, ExpiryDef::INFINITY_VALS, true);
+        $expiry = $infinite ? 'infinity' : self::time($input);
+        // MediaWiki's timestamps have four-digit years.
+        $max = gmmktime(23, 59, 59, 12, 31, 9999);
+        $valid = $expiry === 'infinity' || ($expiry > time() && $expiry <= $max);
+        if ($expiry === false || !$valid) {
             Runner::error(
                 "Invalid expiry '$input'. Use a future time like '1 week' or 'infinite'."
             );
         }
         return $expiry;
+    }
+
+    /**
+     * A time from the command line as a Unix timestamp, or false. strtotime() reads digits without
+     * a colon as a time of today: 2030 as 20:30, 202512 as 20:25:12 and 05.01.26 as 5:01:26. A
+     * block until 2030 would end tonight, so these are refused; 6pm and 18:00 are fine.
+     *
+     * @internal
+     */
+    protected static function time(string $input): int|false
+    {
+        $onlyDigits = '/^\s*t?\d[\d.]*\s*(utc|gmt|z|[+-]\d\d:?\d\d)?\s*$/i';
+        $unclear = preg_match($onlyDigits, $input) === 1 && date_parse($input)['year'] === false;
+        return $unclear ? false : strtotime($input);
     }
 
     /**

@@ -160,7 +160,7 @@ class User extends Command
      *
      * [--fields=<fields>]
      * : Comma-separated fields to show: id, name, email, registration, groups, edits,
-     * real_name.
+     * real_name, group_expiry (the temporary memberships and when they end, in UTC).
      *
      * [--field=<field>]
      * : Prints only the value of this field.
@@ -181,9 +181,17 @@ class User extends Command
         $db = $this->services()->getConnectionProvider()->getPrimaryDatabase();
         $row = self::userQuery($db)->where(['user_id' => $user->getId()])->fetchRow();
         $row instanceof stdClass || Runner::error("User '{$user->getName()}' doesn't exist.");
-        $groups = $this->services()->getUserGroupManager()
-            ->getUserGroups($user, IDBAccessObject::READ_LATEST);
-        Formatter::item(self::item($row, $groups), $assocArgs);
+        $manager = $this->services()->getUserGroupManager();
+        $groups = $manager->getUserGroups($user, IDBAccessObject::READ_LATEST);
+        $temporary = [];
+        foreach ($manager->getUserGroupMemberships($user, IDBAccessObject::READ_LATEST) as $membership) {
+            if ($membership->getExpiry() !== null) {
+                $temporary[] = $membership->getGroup() . self::until($membership->getExpiry());
+            }
+        }
+        // A field of its own, as scripts read group names from `groups`.
+        $item = self::item($row, $groups) + ['group_expiry' => implode(', ', $temporary)];
+        Formatter::item($item, $assocArgs);
     }
 
     /**
@@ -482,7 +490,8 @@ class User extends Command
     /**
      * Adds a user to groups.
      *
-     * The change is logged in the user rights log, by the user from --user.
+     * With --expiry, groups the user is already in get the new end date. Without it, they stay as
+     * they are. The change is logged in the user rights log, by the user from --user.
      *
      * ## OPTIONS
      *
@@ -492,6 +501,10 @@ class User extends Command
      * <group>...
      * : Groups, e.g. sysop or bureaucrat.
      *
+     * [--expiry=<expiry>]
+     * : When the memberships end, e.g. '1 week', '2030-01-01' or infinite. Default: infinite for
+     * new memberships.
+     *
      * [--reason=<reason>]
      * : Reason for the user rights log.
      *
@@ -499,17 +512,32 @@ class User extends Command
      *
      *     mw user add-group Alice sysop
      *     mw user add-group Bot bot --reason="Approved bot"
+     *     mw user add-group Alice sysop --expiry='2 weeks'
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
      */
     public function addGroup(array $args, array $assocArgs): void
     {
-        [$user, $before, $groups] = $this->groupArgs($args, true);
-        foreach (array_intersect($groups, $before) as $group) {
-            Runner::warning("User '{$user->getName()}' is already in group '$group'.");
+        $change = isset($assocArgs['expiry']);
+        $expiry = self::expiry((string) ($assocArgs['expiry'] ?? 'infinity'));
+        // As UserGroupMembership::getExpiry() returns it.
+        $expiry = is_int($expiry) ? gmdate('YmdHis', $expiry) : null;
+        [$user, , $groups] = $this->groupArgs($args, true);
+        $memberships = $this->services()->getUserGroupManager()
+            ->getUserGroupMemberships($user, IDBAccessObject::READ_LATEST);
+        $add = [];
+        foreach ($groups as $group) {
+            $current = $memberships[$group] ?? null;
+            if (!$current || ($change && $current->getExpiry() !== $expiry)) {
+                $add[] = $group;
+                continue;
+            }
+            // With the end date, so nobody takes a temporary membership for a permanent one.
+            $until = self::until($current->getExpiry());
+            Runner::warning("User '{$user->getName()}' is already in group '$group'$until.");
         }
-        $this->saveGroups($user, array_diff($groups, $before), [], $assocArgs);
+        $this->saveGroups($user, $add, [], $assocArgs, expiry: $expiry, update: $change);
     }
 
     /**
@@ -675,7 +703,8 @@ class User extends Command
     /**
      * Sets a user's groups: adds the given ones and removes all others.
      *
-     * The change is logged in the user rights log, by the user from --user.
+     * A temporary membership in a given group keeps its end date; `mw user add-group --expiry`
+     * changes it. The change is logged in the user rights log, by the user from --user.
      *
      * ## OPTIONS
      *
@@ -1084,7 +1113,7 @@ class User extends Command
     /**
      * Adds and removes groups, logs it in the user rights log and reports what changed.
      *
-     * @param string[] $add
+     * @param string[] $add With $update, groups the user is already in get the new expiry.
      * @param string[] $remove
      * @param array<string,string|bool> $assocArgs
      */
@@ -1093,7 +1122,9 @@ class User extends Command
         array $add,
         array $remove,
         array $assocArgs,
-        bool $set = false
+        bool $set = false,
+        ?string $expiry = null,
+        bool $update = false
     ): void {
 
         if (!$add && !$remove) {
@@ -1105,7 +1136,7 @@ class User extends Command
         $old = $manager->getUserGroupMemberships($user, IDBAccessObject::READ_LATEST);
         // A hook can refuse a change, so only what changed is logged and reported.
         $added = array_filter($add, static fn (string $group): bool
-            => $manager->addUserToGroup($user, $group));
+            => $manager->addUserToGroup($user, $group, $expiry, $update));
         $removed = array_filter($remove, static fn (string $group): bool
             => $manager->removeUserFromGroup($user, $group));
         $name = $user->getName();
@@ -1117,7 +1148,36 @@ class User extends Command
         }
 
         $new = $manager->getUserGroupMemberships($user, IDBAccessObject::READ_LATEST);
+        self::logGroups($performer, $user, $old, $new, (string) ($assocArgs['reason'] ?? ''));
+
+        if (!$set && !$removed) {
+            self::reportAdded($name, $added, $old, $new);
+            return;
+        }
+        if (!$set) {
+            Runner::success("Removed user '$name' from " . self::groupList($removed) . '.');
+            return;
+        }
         $after = array_keys($new);
+        sort($after);
+        Runner::success("Set the groups of user '$name' to "
+            . ($after ? self::quoted($after) : 'none') . '.');
+    }
+
+    /**
+     * Logs changed group memberships in the user rights log.
+     *
+     * @param array<string,UserGroupMembership> $old
+     * @param array<string,UserGroupMembership> $new
+     */
+    private static function logGroups(
+        WikiUser $performer,
+        WikiUser $user,
+        array $old,
+        array $new,
+        string $reason
+    ): void {
+
         // With the expiries, as Special:UserRights logs them.
         $expiries = static fn (array $memberships): array => array_map(
             static fn (UserGroupMembership $membership): array
@@ -1127,28 +1187,55 @@ class User extends Command
         $log = self::logEntry('rights', 'rights');
         $log->setPerformer($performer);
         $log->setTarget($user->getUserPage());
-        $log->setComment((string) ($assocArgs['reason'] ?? ''));
+        $log->setComment($reason);
         $log->setParameters([
             '4::oldgroups' => array_keys($old),
-            '5::newgroups' => $after,
+            '5::newgroups' => array_keys($new),
             'oldmetadata' => $expiries($old),
             'newmetadata' => $expiries($new),
         ]);
         $log->publish($log->insert());
+    }
 
-        $list = static fn (array $groups): string => (count($groups) === 1 ? 'group ' : 'groups ')
-            . self::quoted($groups);
-        if (!$set && !$removed) {
-            Runner::success("Added user '$name' to " . $list($added) . '.');
-            return;
+    /**
+     * Reports added and changed memberships with the end dates saved, which a hook can change.
+     *
+     * @param string[] $added
+     * @param array<string,UserGroupMembership> $old
+     * @param array<string,UserGroupMembership> $new
+     */
+    private static function reportAdded(string $name, array $added, array $old, array $new): void
+    {
+        $messages = [];
+        foreach ($added as $group) {
+            $expiry = ($new[$group] ?? null)?->getExpiry();
+            $time = self::timestamp($expiry) ?? 'infinity';
+            [$start, $end] = isset($old[$group])
+                ? ["Changed the expiry of user '$name' in ", " to $time"]
+                : ["Added user '$name' to ", self::until($expiry)];
+            $messages[$start][$end][] = $group;
         }
-        if (!$set) {
-            Runner::success("Removed user '$name' from " . $list($removed) . '.');
-            return;
+        foreach ($messages as $start => $ends) {
+            foreach ($ends as $end => $groups) {
+                Runner::success($start . self::groupList($groups) . "$end.");
+            }
         }
-        sort($after);
-        Runner::success("Set the groups of user '$name' to "
-            . ($after ? self::quoted($after) : 'none') . '.');
+    }
+
+    /**
+     * @param string[] $groups
+     */
+    private static function groupList(array $groups): string
+    {
+        return (count($groups) === 1 ? 'group ' : 'groups ') . self::quoted($groups);
+    }
+
+    /**
+     * " until <time>" for the expiry of a group membership, or nothing if it's permanent.
+     */
+    private static function until(?string $expiry): string
+    {
+        return $expiry === null ? '' : ' until ' . self::timestamp($expiry);
     }
 
     /**
