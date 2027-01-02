@@ -455,6 +455,22 @@ abstract class Command
     }
 
     /**
+     * A --since value as a Unix timestamp. Fails unless it's in the past: '2 days' means in two
+     * days, and would silently find nothing.
+     *
+     * @internal
+     */
+    protected static function since(string $input): int
+    {
+        $since = self::time($input);
+        if ($since === false || $since > time()) {
+            Runner::error("Invalid time '$input'. Use a past time like 'yesterday' or '-2 days'.");
+        }
+        // No entry is older than 1970. MediaWiki reads 0 as now, and can't write a negative year.
+        return max(1, $since);
+    }
+
+    /**
      * A count with its noun for a message: 1 page, 2 pages.
      *
      * @internal

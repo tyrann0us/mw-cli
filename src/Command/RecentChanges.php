@@ -24,6 +24,8 @@ class RecentChanges extends Command
     /**
      * Lists the latest entries from recent changes, newest first.
      *
+     * MediaWiki deletes old entries from recent changes, by default after 90 days ($wgRCMaxAge).
+     *
      * ## OPTIONS
      *
      * [--limit=<n>]
@@ -37,6 +39,10 @@ class RecentChanges extends Command
      *
      * [--type=<type>]
      * : Only list this type of change: edit, new or log.
+     *
+     * [--since=<time>]
+     * : Only list changes from this time on, e.g. yesterday, '-2 days' or '2026-01-31 18:00 UTC'. A
+     * time without a zone is in the wiki's time zone.
      *
      * [--format=<format>]
      * : table, json, csv, yaml, ids or count.
@@ -52,6 +58,7 @@ class RecentChanges extends Command
      *
      *     mw recent-changes list --limit=10
      *     mw recent-changes list --by=Admin --type=new --field=title
+     *     mw recent-changes list --since=yesterday --format=count
      *
      * @param string[] $args
      * @param array<string,string|bool> $assocArgs
@@ -83,7 +90,7 @@ class RecentChanges extends Command
     }
 
     /**
-     * Adds the conditions for --namespace, --by and --type.
+     * Adds the conditions for --namespace, --by, --type and --since.
      *
      * @param array<string,string|bool> $assocArgs
      */
@@ -112,6 +119,10 @@ class RecentChanges extends Command
         if (isset($assocArgs['type'])) {
             self::known([(string) $assocArgs['type']], self::TYPES, 'type');
             $query->andWhere(['rc_source' => 'mw.' . $assocArgs['type']]);
+        }
+        if (isset($assocArgs['since'])) {
+            $since = $dbr->timestamp(self::since((string) $assocArgs['since']));
+            $query->andWhere('rc_timestamp >= ' . $dbr->addQuotes($since));
         }
     }
 

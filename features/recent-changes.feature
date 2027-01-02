@@ -58,6 +58,35 @@ Feature: List recent changes
       Help:Intro
       """
 
+  Scenario: Only changes from a time on are listed with --since
+    Given a file "/tmp/old.sql" with:
+      """
+      UPDATE recentchanges SET rc_timestamp = '20200102120000' WHERE rc_source = 'mw.edit';
+      UPDATE recentchanges SET rc_timestamp = '20200101120000' WHERE rc_source = 'mw.new';
+      """
+    When I run "mw maint sql /tmp/old.sql"
+    And I run "mw recent-changes list --since=yesterday --field=type"
+    Then STDOUT should be:
+      """
+      log
+      """
+    When I run "mw recent-changes list --since='2020-01-02 12:00 UTC' --field=type"
+    Then STDOUT should be:
+      """
+      log
+      edit
+      """
+    When I run "mw recent-changes list --since='2020-01-02 12:00:01 UTC' --format=count"
+    Then STDOUT should be:
+      """
+      1
+      """
+    When I run "mw recent-changes list --since='2020-01-02 12:00 UTC' --limit=1 --format=count"
+    Then STDOUT should be:
+      """
+      1
+      """
+
   Scenario: Hidden user names, edit summaries and log actions stay hidden
     Given a file "/tmp/hide.sql" with:
       """
@@ -94,6 +123,12 @@ Feature: List recent changes
     And STDERR should contain:
       """
       Error: --limit must be a positive number.
+      """
+    When I try "mw recent-changes list --since=sometime"
+    Then the return code should be 1
+    And STDERR should contain:
+      """
+      Error: Invalid time 'sometime'. Use a past time like 'yesterday' or '-2 days'.
       """
     When I try "mw recent-changes list --by="
     Then STDERR should contain:
