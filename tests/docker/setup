@@ -98,6 +98,14 @@ if ( getenv( 'MW_CLI_TEST_SEARCH_TYPE' ) ) {
 if ( getenv( 'MW_CLI_TEST_READ_ONLY' ) ) {
 	$wgReadOnly = getenv( 'MW_CLI_TEST_READ_ONLY' );
 }
+// A wiki where users can't send email to each other, and one where no blocked user can edit their
+// own talk page, for `mw block create`.
+if ( getenv( 'MW_CLI_TEST_NO_USER_EMAIL' ) ) {
+	$wgEnableUserEmail = false;
+}
+if ( getenv( 'MW_CLI_TEST_NO_BLOCKED_TALK' ) ) {
+	$wgBlockAllowsUTEdit = false;
+}
 // Bot passwords turned off, for `mw user bot-password`.
 if ( getenv( 'MW_CLI_TEST_NO_BOT_PASSWORDS' ) ) {
 	$wgEnableBotPasswords = false;
